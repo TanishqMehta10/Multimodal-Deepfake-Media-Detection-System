@@ -1,0 +1,222 @@
+[
+  {
+    "id": "KB-IMG-01",
+    "modality": "image",
+    "signal_tags": ["ELA_MISMATCH", "SPLICING", "OBJECT_REMOVAL", "TAMPERING"],
+    "title": "Localized JPEG Error Level Mismatch (Splicing or Object Removal)",
+    "category": "Tampering / Region Edit",
+    "severity": "HIGH",
+    "technical_signature": "Isolated spatial grid cells exhibit >2.4 standard deviations higher JPEG re-compression error (ELA) compared to surrounding background regions.",
+    "plain_explanation": "A specific area of this photo compressed differently from the rest of the picture. That usually happens when someone pastes in a new object/person, erases something from the scene, or alters part of the photo after it was originally saved.",
+    "where_to_look": "Check the highlighted red/orange zones in the ELA Heatmap view—edited objects, altered text, or pasted faces stand out brightly against a darker uniform background."
+  },
+  {
+    "id": "KB-IMG-02",
+    "modality": "image",
+    "signal_tags": ["NOISE_MISMATCH", "INPAINTING", "SPLICING"],
+    "title": "Sensor Noise Floor Discontinuity",
+    "category": "Inpainting / Paste Forensics",
+    "severity": "HIGH",
+    "technical_signature": "High-pass residual variance in localized patches deviates sharply from global camera PRNU/shot-noise floor.",
+    "plain_explanation": "Real cameras leave a faint, uniform grain across the whole photo. Here, one region has noticeably smoother or rougher grain than its neighbors—a strong clue that part of the image was erased, airbrushed, or pasted from another picture.",
+    "where_to_look": "Inspect edges around subjects, hands, backgrounds, or any area where an item may have been removed or swapped."
+  },
+  {
+    "id": "KB-IMG-03",
+    "modality": "image",
+    "signal_tags": ["COPY_MOVE", "CLONE_STAMP"],
+    "title": "Copy-Move Patch Duplication (Clone Stamp)",
+    "category": "Forgery / Concealment",
+    "severity": "HIGH",
+    "technical_signature": "Spatially separated ORB keypoints exhibit dense descriptor matches with consistent geometric displacement vectors.",
+    "plain_explanation": "Parts of this photo appear to be copied and pasted from another spot in the exact same picture. People often use clone-stamping to hide an object, remove a person or watermark, or cover up evidence.",
+    "where_to_look": "Look at repeated texture patches in the highlighted paired regions—often backgrounds, walls, crowds, or floors used to cover something up."
+  },
+  {
+    "id": "KB-IMG-04",
+    "modality": "image",
+    "signal_tags": ["FFT_GRID_ARTIFACT", "DIFFUSION", "GAN_UPSAMPLING"],
+    "title": "2D Fourier Periodic Grid & Diffusion Upsampling Artifacts",
+    "category": "AI Generation Signature",
+    "severity": "HIGH",
+    "technical_signature": "2D FFT power spectrum shows abnormal high-frequency energy ratios or periodic spectral spikes caused by transposed convolution / latent VAE decoding.",
+    "plain_explanation": "AI image generators build pictures from mathematical grids, leaving faint repeating frequency patterns invisible to the naked eye. This photo shows frequency grid signatures typical of AI generators rather than a real camera lens.",
+    "where_to_look": "Check fine repeating textures like hair strands, fabric weaves, fences, and distant backgrounds for subtle grid or painterly patterns."
+  },
+  {
+    "id": "KB-IMG-05",
+    "modality": "image",
+    "signal_tags": ["LOW_TEXTURE_ENTROPY", "DIFFUSION", "OVER_SMOOTHING"],
+    "title": "Unnatural Micro-Texture & Skin Over-Smoothing",
+    "category": "Synthetic Texture / Beauty-Mask",
+    "severity": "MEDIUM",
+    "technical_signature": "High-pass local residual entropy drops below natural optical sensor thresholds while mid-frequency contrast remains high.",
+    "plain_explanation": "Real photos contain fine natural grain, pores, and micro-details. This image looks unusually waxy, airbrushed, or overly smooth in flat surfaces and skin areas, which is common in AI-generated portraits and face-swaps.",
+    "where_to_look": "Zoom into cheeks, foreheads, clothing folds, and shadows to check if natural pores and surface grain are missing."
+  },
+  {
+    "id": "KB-IMG-06",
+    "modality": "image",
+    "signal_tags": ["BAYER_CORRELATION_BREAK", "SYNTHETIC_COLOR"],
+    "title": "Color Filter Array (Bayer) Channel Decorrelation",
+    "category": "Sensor Pipeline Forensics",
+    "severity": "MEDIUM",
+    "technical_signature": "Cross-channel high-frequency residuals (R-G and B-G) diverge from standard physical camera Bayer demosaicing correlations.",
+    "plain_explanation": "Physical digital cameras capture Red, Green, and Blue light through a single color grid, tying color noise together naturally. This picture's color channels behave independently in fine details, suggesting synthetic generation or heavy manipulation.",
+    "where_to_look": "Look closely at high-contrast edges, colorful borders, and fine text for unnatural color fringing."
+  },
+  {
+    "id": "KB-IMG-07",
+    "modality": "image",
+    "signal_tags": ["TEXT_DOCUMENT_TAMPER", "ELA_MISMATCH"],
+    "title": "Localized Edge & Document / Text Alteration",
+    "category": "Document / Screenshot Tampering",
+    "severity": "HIGH",
+    "technical_signature": "Sharp localized edge-density clusters coincide with elevated ELA residual spikes relative to adjacent uniform regions.",
+    "plain_explanation": "Sharp rectangular or text-like zones in this image show different compression levels than the surrounding area. This pattern frequently occurs when numbers, names, dates, or labels are edited in a screenshot, receipt, or ID photo.",
+    "where_to_look": "Inspect text blocks, numbers, dates, or badges inside the flagged bounding box for slight alignment or sharpness differences."
+  },
+  {
+    "id": "KB-IMG-08",
+    "modality": "image",
+    "signal_tags": ["AI_METADATA_TAG", "EDITING_SOFTWARE"],
+    "title": "Embedded AI Generator or Editing Software Metadata",
+    "category": "Metadata Forensics",
+    "severity": "HIGH",
+    "technical_signature": "EXIF Software tag or PNG text chunks contain explicit generative model prompts, workflow JSON, or photo-manipulation suite signatures.",
+    "plain_explanation": "Hidden file information inside this image explicitly mentions AI image generation tools or photo-editing software used to create or modify it.",
+    "where_to_look": "Review the Metadata & Software Forensics section in the audit panel."
+  },
+  {
+    "id": "KB-IMG-09",
+    "modality": "image",
+    "signal_tags": ["AUTHENTIC_SENSOR", "CONSISTENT_ELA"],
+    "title": "Consistent Optical Sensor Noise & Uniform Compression",
+    "category": "Authenticity Verification",
+    "severity": "LOW",
+    "technical_signature": "Uniform ELA distribution, natural 1/f spectral decay, and correlated Bayer channel noise residuals across spatial regions.",
+    "plain_explanation": "Compression levels, fine camera grain, and color channel physics stay consistent across the entire photo—matching a genuine, unedited picture.",
+    "where_to_look": "No abnormal regions detected; the entire frame shares consistent optical characteristics."
+  },
+  {
+    "id": "KB-VID-01",
+    "modality": "video",
+    "signal_tags": ["VIDEO_TEMPORAL_FLICKER", "FACE_SWAP"],
+    "title": "Temporal Noise & Face-Region Flicker Instability",
+    "category": "Video Face-Swap / Synthesis",
+    "severity": "HIGH",
+    "technical_signature": "High frame-to-frame variance in central region sharpness and noise floor compared to background across sampled keyframes.",
+    "plain_explanation": "When AI swaps a face or generates video frame-by-frame, tiny details around the face and edges flicker or shimmer between moments even when the person is barely moving.",
+    "where_to_look": "Watch the flagged timestamps slowly and focus on the jawline, hairline, glasses, and cheeks for subtle shimmering or blur jumps."
+  },
+  {
+    "id": "KB-VID-02",
+    "modality": "video",
+    "signal_tags": ["VIDEO_FRAME_SPLICE", "MOTION_DISCONTINUITY"],
+    "title": "Abrupt Inter-Frame Structural Cut or Frame Tampering",
+    "category": "Video Splicing / Cut Tampering",
+    "severity": "HIGH",
+    "technical_signature": "Sudden SSIM/structural drop accompanied by compression noise-floor shift at specific timeline timestamps.",
+    "plain_explanation": "At one or more timestamps, the video's visual texture and background noise jump abruptly—indicating clips may have been spliced together, frames removed, or an AI segment inserted.",
+    "where_to_look": "Jump to the red spike timestamps on the Video Anomaly Timeline chart to inspect those exact seconds."
+  },
+  {
+    "id": "KB-VID-03",
+    "modality": "video",
+    "signal_tags": ["VIDEO_SYNTHETIC_TEXTURE", "AI_VIDEO_GEN"],
+    "title": "Generative Video Spatial-Temporal Over-Smoothing",
+    "category": "Text-to-Video AI Generation",
+    "severity": "HIGH",
+    "technical_signature": "Sampled keyframes consistently display elevated FFT spectral ratios and suppressed high-pass sensor noise across the timeline.",
+    "plain_explanation": "Across multiple frames, this video lacks real camera grain and shows smooth, dreamlike AI-generated textures typical of AI video generators.",
+    "where_to_look": "Watch background objects, hands, and moving edges—AI videos often morph small details when subjects move."
+  },
+  {
+    "id": "KB-VID-04",
+    "modality": "video",
+    "signal_tags": ["VIDEO_AUTHENTIC_FLOW", "CONSISTENT_FRAMES"],
+    "title": "Continuous Optical Flow & Consistent Frame Sensor Noise",
+    "category": "Authentic Video Verification",
+    "severity": "LOW",
+    "technical_signature": "Smooth structural transitions across keyframes with consistent per-frame noise residuals and natural compression profile.",
+    "plain_explanation": "Frame transitions, lighting, and natural camera grain remain steady from start to finish, consistent with real, unedited camera footage.",
+    "where_to_look": "Timeline scores remain well below the anomaly threshold throughout the clip."
+  },
+  {
+    "id": "KB-AUD-01",
+    "modality": "audio",
+    "signal_tags": ["AUDIO_VOCODER_ROLLOFF", "VOICE_CLONE"],
+    "title": "High-Frequency Neural Vocoder Spectral Cutoff",
+    "category": "AI Voice Cloning Signature",
+    "severity": "HIGH",
+    "technical_signature": "85th-percentile STFT spectral roll-off drops sharply below typical full-band speech thresholds, leaving attenuated upper harmonics.",
+    "plain_explanation": "AI voice cloners often cut off or lose crisp high-pitched sounds above a certain frequency ceiling. This recording shows a sharp drop in upper sound frequencies compared to natural live speech.",
+    "where_to_look": "Compare the 4kHz–16kHz bars on the Spectral Band chart—a steep drop relative to the green reference bars signals neural synthesis or heavy codec compression."
+  },
+  {
+    "id": "KB-AUD-02",
+    "modality": "audio",
+    "signal_tags": ["AUDIO_PITCH_MONOTONY", "ROBOTIC_PROSODY"],
+    "title": "Flattened Fundamental Pitch (F0) Jitter",
+    "category": "Synthetic Speech Prosody",
+    "severity": "MEDIUM",
+    "technical_signature": "Normalized F0 pitch coefficient of variation falls below natural human vocal fold micro-tremor range.",
+    "plain_explanation": "Real human voices naturally waver slightly in pitch with breath and emotion. Here, the pitch stays unusually steady or mechanical, which is common in AI text-to-speech and voice clones.",
+    "where_to_look": "Listen closely to long vowels and sentence endings—synthetic voices often sound overly smooth or uniformly paced."
+  },
+  {
+    "id": "KB-AUD-03",
+    "modality": "audio",
+    "signal_tags": ["AUDIO_SILENCE_DROPOUT", "NOISE_GATE"],
+    "title": "Unnatural Digital Silence Dropouts Between Words",
+    "category": "TTS / Studio Synthesis Artifact",
+    "severity": "MEDIUM",
+    "technical_signature": "High proportion of near-zero RMS energy silent frames indicates artificial noise-floor stripping typical of TTS synthesis.",
+    "plain_explanation": "In a real room, gentle air and background hum continue even when someone pauses to breathe. This clip drops to dead digital silence between phrases, a common giveaway of generated speech.",
+    "where_to_look": "Listen during pauses between words for unnatural dead-silent gaps."
+  },
+  {
+    "id": "KB-AUD-04",
+    "modality": "audio",
+    "signal_tags": ["AUDIO_AUTHENTIC_PROSODY", "NATURAL_SPECTRUM"],
+    "title": "Organic Pitch Micro-Variations & Continuous Room Ambience",
+    "category": "Authentic Voice Verification",
+    "severity": "LOW",
+    "technical_signature": "Healthy F0 pitch variability, natural high-frequency spectral tilt, and continuous background noise floor.",
+    "plain_explanation": "The voice displays natural pitch movement, realistic breath pauses, and steady room background tone—consistent with genuine human speech.",
+    "where_to_look": "Spectral bars and pitch jitter fall within natural human speech ranges."
+  },
+  {
+    "id": "KB-LNK-01",
+    "modality": "link",
+    "signal_tags": ["LINK_METADATA_VERIFIED", "THUMBNAIL_ANALYZED"],
+    "title": "Social Media Link Metadata & Thumbnail Forensics",
+    "category": "Cross-Platform Verification",
+    "severity": "MEDIUM",
+    "technical_signature": "Public OpenGraph/oEmbed metadata fetched and preview thumbnail evaluated through spatial ELA, noise-floor, and FFT pipeline.",
+    "plain_explanation": "Social platforms heavily re-compress uploaded videos and thumbnails, which can introduce mild compression artifacts. Because platforms restrict raw video downloads, we inspect real public metadata and run full forensic analysis on the preview image.",
+    "where_to_look": "For maximum accuracy on suspicious Reels or Shorts, download the clip and upload it directly in the Video Detector tab."
+  },
+  {
+    "id": "KB-DL-01",
+    "modality": "image",
+    "signal_tags": ["DL_ENSEMBLE_FAKE", "VIT_ATTENTION_HOTSPOT"],
+    "title": "Vision Transformer Ensemble & Attention Saliency Detection",
+    "category": "Deep Learning Neural Classifier",
+    "severity": "HIGH",
+    "technical_signature": "Dual pre-trained Vision Transformers (ViT Deepfake Detector + Swin Diffusion Detector) converged on synthetic pixel distribution signatures.",
+    "plain_explanation": "Our deep learning vision models—trained on thousands of real photos versus AI-generated and face-swapped images—detected synthetic visual patterns in the highlighted area.",
+    "where_to_look": "Switch to the AI Focus view or inspect the highlighted neural attention region for unnatural skin texture, eye symmetry, or distorted background details."
+  },
+  {
+    "id": "KB-DL-02",
+    "modality": "audio",
+    "signal_tags": ["AUDIO_DL_SPOOF"],
+    "title": "Wav2Vec2 Neural Speech Spoof Detection",
+    "category": "Deep Learning Voice Forensics",
+    "severity": "HIGH",
+    "technical_signature": "Fine-tuned Wav2Vec2 acoustic sequence classifier identified synthetic vocoder micro-frame artifacts across speech windows.",
+    "plain_explanation": "A deep neural network trained to tell real human voices apart from AI voice clones detected synthetic speech patterns in how the sound waves transition between syllables.",
+    "where_to_look": "Listen closely to consonant transitions and breath pauses, and compare the 4kHz–16kHz bars on the spectral chart."
+  }
+]

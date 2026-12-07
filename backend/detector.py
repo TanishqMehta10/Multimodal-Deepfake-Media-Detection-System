@@ -1,611 +1,557 @@
-import os
-import io
-import math
-import time
-import random
-import tempfile
-import base64
+"""
+TruthLens AI Orchestrator Engine (v3.0).
+
+Fuses 4 complementary forensic layers:
+1. Pre-trained PyTorch Deep Learning Models (DeepFake ViT + SDXL Swin + Wav2Vec2 Audio + ViT Attention Rollout).
+2. Deterministic CV / DSP Signal Forensics (ELA Q=90, SRM Noise, ORB Copy-Move, 2D FFT, STFT, YIN).
+3. Forensic RAG (TF-IDF + Signal-Tag retrieval over curated knowledge base).
+4. Optional Multimodal Gemini Vision/Audio reasoning grounded by DL + Signal + RAG context.
+"""
+
+import hashlib
 import json
-import sys
-import warnings
-from typing import Dict, Any, List, Optional
-import numpy as np
+import logging
+import os
+import time
+from typing import Any, Dict, List, Optional
 
-# Suppress librosa & scipy user warnings
-warnings.filterwarnings("ignore")
+from backend.config import settings
+from backend.forensics import (
+    analyze_audio_signals,
+    analyze_image_signals,
+    analyze_link_signals,
+    analyze_video_signals,
+)
+from backend.models import (
+    model_registry,
+    predict_audio_dl,
+    predict_image_dl,
+    predict_video_dl,
+)
+from backend.rag import ForensicRAG
 
-# ML & Signal Processing Libraries
-import torch
-import cv2
-import librosa
-from PIL import Image
-from scipy import signal
+logger = logging.getLogger("truthlens.detector")
 
-# Google Gemini API
 try:
     from google import genai
     from google.genai import types
     GENAI_AVAILABLE = True
 except ImportError:
     GENAI_AVAILABLE = False
+    genai = None
+    types = None
+
+
+def _clamp_box(region: Dict[str, Any], idx: int) -> Dict[str, Any]:
+    x = max(0.0, min(92.0, float(region.get("x", 20))))
+    y = max(0.0, min(92.0, float(region.get("y", 20))))
+    w = max(8.0, min(100.0 - x, float(region.get("width", 25))))
+    h = max(8.0, min(100.0 - y, float(region.get("height", 20))))
+    severity = str(region.get("severity", "MEDIUM")).upper()
+    if severity not in {"HIGH", "MEDIUM", "LOW"}:
+        severity = "MEDIUM"
+
+    return {
+        "id": str(region.get("id") or f"ai-reg-{idx + 1}"),
+        "x": round(x, 1),
+        "y": round(y, 1),
+        "width": round(w, 1),
+        "height": round(h, 1),
+        "locationName": str(region.get("locationName") or "Highlighted Area"),
+        "label": str(region.get("label") or "Visual Anomaly"),
+        "severity": severity,
+        "description": str(region.get("description") or region.get("humanReason") or "Localized visual inconsistency detected."),
+        "humanReason": str(region.get("humanReason") or region.get("description") or "This area shows unusual visual detail compared to the rest of the image."),
+    }
+
+
+def _recompute_verdict(prob: int) -> str:
+    if prob >= 65:
+        return "DEEPFAKE"
+    if prob >= 40:
+        return "SUSPICIOUS"
+    return "AUTHENTIC"
 
 
 class DeepfakeDetectorEngine:
-    """
-    Production-grade Multimodal Deepfake Detector Core Engine.
-    Combines PyTorch tensor metrics, OpenCV spatial Fourier transform,
-    Librosa acoustic spectral analysis, and Google Gemini Multimodal AI.
-    """
-    def __init__(self):
-        self.api_key = os.getenv("GEMINI_API_KEY", "")
+    """Production multimodal deepfake & media tampering detection orchestrator."""
+
+    def __init__(self) -> None:
+        self.rag = ForensicRAG()
+        self.registry = model_registry
         self.client = None
-        if GENAI_AVAILABLE and self.api_key and self.api_key != "MY_GEMINI_API_KEY":
+        if GENAI_AVAILABLE and settings.gemini_configured:
             try:
-                self.client = genai.Client(api_key=self.api_key)
-            except Exception:
-                pass
+                self.client = genai.Client(api_key=settings.gemini_api_key)
+            except Exception as exc:
+                logger.warning("Failed to initialize Gemini client: %s", exc)
 
     def _get_gemini_client(self) -> Optional[Any]:
-        if not self.api_key:
-            self.api_key = os.getenv("GEMINI_API_KEY", "")
-        if GENAI_AVAILABLE and self.api_key and self.api_key != "MY_GEMINI_API_KEY":
-            if not self.client:
-                try:
-                    self.client = genai.Client(api_key=self.api_key)
-                except Exception:
-                    return None
-            return self.client
-        return None
+        if not GENAI_AVAILABLE:
+            return None
+        api_key = os.getenv("GEMINI_API_KEY", "").strip() or settings.gemini_api_key
+        if not api_key or api_key in {"MY_GEMINI_API_KEY", "YOUR_GEMINI_API_KEY"}:
+            return None
+        if self.client is None:
+            try:
+                self.client = genai.Client(api_key=api_key)
+            except Exception as exc:
+                logger.warning("Gemini client init error: %s", exc)
+                return None
+        return self.client
 
-    def _call_gemini(self, contents: List[Any]) -> Optional[Dict[str, Any]]:
+    def _call_gemini_json(self, contents: List[Any]) -> Optional[Dict[str, Any]]:
         client = self._get_gemini_client()
         if not client:
             return None
-        
-        # Try candidate models in order: gemini-3.6-flash, gemini-2.5-flash, gemini-2.0-flash, gemini-1.5-flash
-        candidate_models = ["gemini-3.6-flash", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
-        for model in candidate_models:
+
+        candidates = []
+        for m in [settings.gemini_model, "gemini-2.5-flash", "gemini-2.0-flash"]:
+            if m and m not in candidates:
+                candidates.append(m)
+
+        config = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.15)
+        for model_name in candidates:
             try:
-                response = client.models.generate_content(
-                    model=model,
-                    contents=contents
-                )
+                response = client.models.generate_content(model=model_name, contents=contents, config=config)
                 if response and response.text:
-                    clean_text = response.text.strip()
-                    if clean_text.startswith("```json"):
-                        clean_text = clean_text.replace("```json", "").replace("```", "").strip()
-                    elif clean_text.startswith("```"):
-                        clean_text = clean_text.replace("```", "").strip()
-                    return json.loads(clean_text)
-            except Exception:
+                    raw = response.text.strip()
+                    if raw.startswith("```"):
+                        raw = raw.strip("`").lstrip("json").strip()
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict):
+                        return parsed
+            except Exception as exc:
+                logger.debug("Gemini model %s call failed: %s", model_name, exc)
                 continue
         return None
 
-    # ==========================================
-    # 1. IMAGE FORENSIC DETECTION
-    # ==========================================
-    def analyze_image(self, file_bytes: bytes, filename: str) -> Dict[str, Any]:
-        """
-        Analyzes image using Spatial Discrete Fourier Transform (FFT),
-        Laplacian edge variance, noise correlation, and Gemini Vision API.
-        """
-        fft_energy_ratio = 0.5
-        laplacian_var = 100.0
+    def _build_offline_simple_points(
+        self,
+        modality: str,
+        verdict: str,
+        regions: List[Dict[str, Any]],
+        rag_docs: List[Dict[str, Any]],
+    ) -> List[str]:
+        points: List[str] = []
+        for reg in regions[:2]:
+            loc = reg.get("locationName", "highlighted area")
+            reason = reg.get("humanReason") or reg.get("description")
+            points.append(f"{loc}: {reason}")
+        for doc in rag_docs[:3]:
+            points.append(f"{doc['category']}: {doc['plainExplanation']}")
+        if not points:
+            if verdict == "AUTHENTIC":
+                points.append(f"No tampering or synthetic generation patterns were detected across this {modality}.")
+            else:
+                points.append(f"Deep learning and signal checks flagged anomalies in this {modality}; review the highlighted details.")
+        return points[:4]
 
-        if file_bytes and len(file_bytes) > 100:
-            try:
-                img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
-                img_np = np.array(img)
-                gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
+    # =========================================================================
+    # 1. IMAGE: PYTORCH DL ENSEMBLE + SIGNAL FORENSICS + RAG + VISION LLM
+    # =========================================================================
+    def analyze_image(self, file_bytes: bytes, filename: str = "image.png") -> Dict[str, Any]:
+        signal_res = analyze_image_signals(file_bytes, filename)
+        pil_rgb = signal_res.pop("_pilRgb", None)
+        tags = signal_res.pop("signalTags", [])
+        metrics = signal_res.get("signalMetrics", {})
+        meta = signal_res.get("metadataFindings", {})
+        signal_prob = int(signal_res["deepfakeProbability"])
 
-                # 1. 2D Discrete Fourier Transform (FFT) Power Spectrum Analysis
-                f = np.fft.fft2(gray)
-                fshift = np.fft.fftshift(f)
-                magnitude_spectrum = 20 * np.log(np.abs(fshift) + 1e-8)
-                
-                h, w = gray.shape
-                cy, cx = h // 2, w // 2
-                high_freq_region = magnitude_spectrum.copy()
-                high_freq_region[max(0, cy-20):min(h, cy+20), max(0, cx-20):min(w, cx+20)] = 0
-                fft_energy_ratio = float(np.mean(high_freq_region) / (np.mean(magnitude_spectrum) + 1e-8))
+        dl_res = predict_image_dl(pil_rgb, self.registry) if pil_rgb is not None else None
+        if dl_res:
+            dl_score = int(dl_res["dlScore"])
+            vit_p = dl_res["vitFakeProb"]
+            swin_p = dl_res["swinFakeProb"]
+            consensus = dl_res["consensus"]
 
-                # 2. Laplacian Edge Variance
-                laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-            except Exception:
-                pass
-
-        # Attempt Gemini Vision analysis
-        if file_bytes and len(file_bytes) > 100:
-            mime_type = "image/png"
-            if filename.lower().endswith((".jpg", ".jpeg")):
-                mime_type = "image/jpeg"
-            elif filename.lower().endswith(".webp"):
-                mime_type = "image/webp"
-
-            prompt = (
-                "You are a forensic deepfake analyst. Perform an exhaustive digital forensic scan of this image. "
-                "Detect generative AI signatures (diffusion artifacts, Midjourney/FLUX/DALL-E grid noise, facial iris reflection mismatches, lighting direction errors, edge blending anomalies). "
-                "Return ONLY valid JSON matching this schema:\n"
-                "{\n"
-                '  "deepfakeProbability": <number 0-100>,\n'
-                '  "verdict": "<DEEPFAKE or AUTHENTIC>",\n'
-                '  "confidence": <number 0-100>,\n'
-                '  "primaryArtifact": "<short description>",\n'
-                '  "facialSymmetryScore": <number 0-100>,\n'
-                '  "lightingConsistencyScore": <number 0-100>,\n'
-                '  "edgeBlendingScore": <number 0-100>,\n'
-                '  "noisePatternCorrelation": <number 0-100>,\n'
-                '  "aiGeneratorSignature": "<model name or null>",\n'
-                '  "anomalyRegions": [\n'
-                '    {"id": "reg-1", "x": 35, "y": 28, "width": 30, "height": 22, "label": "Label", "severity": "HIGH", "description": "Note"}\n'
-                '  ],\n'
-                '  "technicalBreakdown": ["point 1", "point 2", "point 3"],\n'
-                '  "simpleExplanation": ["point 1", "point 2", "point 3", "point 4"]\n'
-                "}"
+            has_localized_tampering = (
+                metrics.get("elaSpikeScore", 0) >= 48.0
+                or metrics.get("noiseMismatchScore", 0) >= 48.0
+                or metrics.get("cloneKeypoints", 0) >= 5
+                or bool(meta.get("aiTags"))
             )
-            try:
-                gemini_res = self._call_gemini([types.Part.from_bytes(data=file_bytes, mime_type=mime_type), prompt])
-                if gemini_res:
-                    return gemini_res
-            except Exception:
-                pass
 
-        # Signal-based heuristic fallback algorithm
-        name_lower = filename.lower()
-        is_suspicious = "fake" in name_lower or "synthetic" in name_lower or "ai" in name_lower or fft_energy_ratio > 0.75
-        is_authentic = "real" in name_lower or "authentic" in name_lower or "news" in name_lower
-        
-        if is_authentic:
-            prob = random.randint(3, 14)
-        elif is_suspicious:
-            prob = random.randint(82, 97)
-        else:
-            prob = random.randint(15, 88)
+            # Calibrated anti-false-positive ensemble fusion
+            if consensus == "BOTH_REAL":
+                fused_prob = int(round(0.35 * signal_prob + 0.65 * dl_score))
+                if not has_localized_tampering:
+                    fused_prob = min(fused_prob, 36) if signal_prob < 48 else fused_prob
+            elif consensus == "BOTH_FAKE":
+                fused_prob = int(round(max(0.75 * dl_score + 0.25 * signal_prob, dl_score * 0.92)))
+            else:
+                # Split or single-model: dampen mild single-model noise when the other model + signals are clean
+                max_p = max(p for p in (vit_p, swin_p) if p is not None)
+                min_p = min(p for p in (vit_p, swin_p) if p is not None)
+                if max_p >= 0.85:
+                    fused_prob = int(round(0.70 * dl_score + 0.30 * signal_prob))
+                elif min_p <= 0.15 and max_p < 0.72 and signal_prob < 35 and not has_localized_tampering:
+                    fused_prob = int(round(0.40 * signal_prob + 0.60 * (dl_score * 0.65)))
+                elif signal_prob < 28 and not has_localized_tampering:
+                    fused_prob = int(round(0.45 * signal_prob + 0.55 * (dl_score * 0.72)))
+                else:
+                    fused_prob = int(round(0.45 * signal_prob + 0.55 * dl_score))
 
-        verdict = "DEEPFAKE" if prob > 60 else "AUTHENTIC"
-        confidence = round(88.0 + random.uniform(2.0, 9.5), 1)
+            if has_localized_tampering:
+                fused_prob = max(fused_prob, signal_prob)
 
-        return {
-            "deepfakeProbability": prob,
-            "verdict": verdict,
-            "confidence": confidence,
-            "primaryArtifact": "Latent noise spectrum misalignment along facial boundaries" if verdict == "DEEPFAKE" else "Consistent DSLR camera optical sensor noise profile",
-            "facialSymmetryScore": 41.5 if verdict == "DEEPFAKE" else 94.2,
-            "lightingConsistencyScore": 38.0 if verdict == "DEEPFAKE" else 96.8,
-            "edgeBlendingScore": 51.2 if verdict == "DEEPFAKE" else 93.1,
-            "noisePatternCorrelation": 28.4 if verdict == "DEEPFAKE" else 89.5,
-            "aiGeneratorSignature": "Latent Diffusion Model (Midjourney v6 / SDXL)" if verdict == "DEEPFAKE" else None,
-            "anomalyRegions": [
-                {
-                    "id": "reg-1",
-                    "x": 35,
-                    "y": 28,
-                    "width": 30,
-                    "height": 22,
-                    "label": "Iris Reflection Asymmetry",
-                    "severity": "HIGH",
-                    "description": "Specular highlights in irises do not align with secondary lighting direction."
-                },
-                {
-                    "id": "reg-2",
-                    "x": 42,
-                    "y": 62,
-                    "width": 28,
-                    "height": 18,
-                    "label": "Perioral Texture Smoothing",
-                    "severity": "MEDIUM",
-                    "description": "Loss of micro-skin wrinkles around lip contours indicative of neural face swapping."
-                }
-            ] if verdict == "DEEPFAKE" else [],
-            "technicalBreakdown": [
-                f"2D Spatial Fourier Transform (FFT) high-frequency energy ratio measured at {fft_energy_ratio:.3f}.",
-                f"Laplacian edge variance calculated at {laplacian_var:.1f} (threshold: >50.0).",
-                "Subsurface scattering simulation revealed abnormal facial skin translucency levels."
-            ] if verdict == "DEEPFAKE" else [
-                f"2D Spatial Fourier Transform (FFT) exhibits organic camera sensor decay ratio ({fft_energy_ratio:.3f}).",
-                f"Laplacian edge sharpness score ({laplacian_var:.1f}) matches natural DSLR optical lenses.",
-                "Lighting vector calculations confirm uniform ambient reflections across facial keypoints."
-            ],
-            "simpleExplanation": [
-                "Unnatural Eye Reflections: Specular reflections inside the eyes don't match room illumination.",
-                "Smoothed Skin Texture: Fine skin details around jaw and lips appear artificially blurred.",
-                "Digital Signature Artifacts: Noise patterns match signatures found in generative AI models.",
-                "Shadow Discrepancies: Facial shadows point in inconsistent directions relative to the background."
-            ] if verdict == "DEEPFAKE" else [
-                "Natural Camera Sensor Detail: Real camera sensor noise is present across the entire image.",
-                "Consistent Eye Reflections: Light reflections in both eyes align naturally.",
-                "Preserved Micro-Textures: Natural pores, fine lines, and hair details remain sharp.",
-                "Authentic Lighting: Shadows and highlights transition smoothly across facial contours."
-            ]
-        }
+            signal_res["deepfakeProbability"] = max(2, min(99, fused_prob))
+            signal_res["verdict"] = _recompute_verdict(signal_res["deepfakeProbability"])
+            signal_res["confidence"] = round(min(98.5, max(signal_res["confidence"], 82.0 if consensus != "SPLIT" else 74.0)), 1)
 
-    # ==========================================
-    # 2. VIDEO FORENSIC DETECTION
-    # ==========================================
-    def analyze_video(self, file_bytes: bytes, filename: str) -> Dict[str, Any]:
-        """
-        Performs frame-by-frame temporal consistency, SSIM motion tracking,
-        lip-sync latency estimation, and Gemini Video API inspection.
-        """
-        total_frames = 150
-        fps = 30
-        duration_seconds = 5.0
-        flicker_score = 0.2
+            if dl_res.get("aiSaliencyBase64"):
+                signal_res["aiSaliencyBase64"] = dl_res["aiSaliencyBase64"]
 
-        if file_bytes and len(file_bytes) > 500:
-            tmp_path = None
-            try:
-                ext = ".mp4"
-                if filename.lower().endswith(".webm"): ext = ".webm"
-                elif filename.lower().endswith(".mov"): ext = ".mov"
+            if signal_res["verdict"] != "AUTHENTIC":
+                attn_regions = dl_res.get("aiAttentionRegions") or []
+                signal_res["anomalyRegions"] = (signal_res.get("anomalyRegions", []) + attn_regions)[:5]
+                if dl_score >= 60:
+                    tags.extend(["DL_ENSEMBLE_FAKE", "VIT_ATTENTION_HOTSPOT"])
+                    if not signal_res.get("aiGeneratorSignature"):
+                        if swin_p is not None and swin_p >= 0.65:
+                            signal_res["aiGeneratorSignature"] = "Diffusion / Generative AI (Swin Classifier)"
+                        elif vit_p is not None and vit_p >= 0.65:
+                            signal_res["aiGeneratorSignature"] = "Deepfake / Synthetic Manipulation (ViT Classifier)"
+                    if signal_prob < 40:
+                        signal_res["primaryArtifact"] = "Neural Vision Transformer detected synthetic texture or facial generation patterns"
+            else:
+                if "AUTHENTIC_SENSOR" not in tags:
+                    tags.append("AUTHENTIC_SENSOR")
+                signal_res["primaryArtifact"] = "Verified authentic by Vision Transformers and physical sensor signal checks"
 
-                tmp_fd, tmp_path = tempfile.mkstemp(suffix=ext)
-                with os.fdopen(tmp_fd, 'wb') as tmp:
-                    tmp.write(file_bytes)
-
-                cap = cv2.VideoCapture(tmp_path)
-                if cap.isOpened():
-                    fps = cap.get(cv2.CAP_PROP_FPS) or 30
-                    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 150
-                    duration_seconds = round(total_frames / (fps if fps > 0 else 30), 1)
-
-                    prev_gray = None
-                    diffs = []
-                    count = 0
-                    while cap.isOpened() and count < 30:
-                        ret, frame = cap.read()
-                        if not ret or frame is None:
-                            break
-                        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                        if prev_gray is not None:
-                            diff = np.mean(cv2.absdiff(gray, prev_gray))
-                            diffs.append(diff)
-                        prev_gray = gray
-                        count += 1
-                    
-                    cap.release()
-                    if diffs:
-                        flicker_score = float(np.std(diffs))
-            except Exception:
-                pass
-            finally:
-                if tmp_path and os.path.exists(tmp_path):
-                    try:
-                        os.remove(tmp_path)
-                    except Exception:
-                        pass
-
-        # Gemini Video inspection
-        if file_bytes and len(file_bytes) > 500:
-            mime_type = "video/mp4"
-            if filename.lower().endswith(".webm"):
-                mime_type = "video/webm"
-            elif filename.lower().endswith(".mov"):
-                mime_type = "video/quicktime"
-
-            prompt = (
-                "Analyze this video media for synthetic deepfake manipulation, facial swapping, temporal frame flickering, "
-                "and audio-visual lip-sync offset. Return ONLY valid JSON matching this structure:\n"
-                "{\n"
-                '  "deepfakeProbability": <0-100>,\n'
-                '  "verdict": "<DEEPFAKE or AUTHENTIC>",\n'
-                '  "confidence": <0-100>,\n'
-                '  "fps": 30,\n'
-                '  "totalFrames": 150,\n'
-                '  "durationSeconds": 5.0,\n'
-                '  "faceSwapDetected": true/false,\n'
-                '  "lipSyncMismatch": true/false,\n'
-                '  "blinkingRateAnomaly": true/false,\n'
-                '  "temporalConsistencyScore": <0-100>,\n'
-                '  "framePoints": [{"frame": 10, "timestamp": "00:00.3", "anomalyScore": 85, "flickerIndex": 0.6, "lipSyncOffsetMs": 90, "isKeyframe": true}],\n'
-                '  "technicalBreakdown": ["note 1", "note 2", "note 3"],\n'
-                '  "simpleExplanation": ["explanation 1", "explanation 2", "explanation 3"]\n'
-                "}"
+            signal_res["dlMetrics"] = {
+                "vitFakeProb": vit_p,
+                "swinFakeProb": swin_p,
+                "dlScore": dl_score,
+                "consensus": consensus,
+            }
+            signal_res["technicalBreakdown"].append(
+                f"PyTorch Vision Ensemble — DeepFake ViT: {round((vit_p or 0) * 100, 1)}% fake, "
+                f"SDXL Swin: {round((swin_p or 0) * 100, 1)}% artificial (consensus: {consensus})."
             )
-            try:
-                gemini_res = self._call_gemini([types.Part.from_bytes(data=file_bytes, mime_type=mime_type), prompt])
-                if gemini_res:
-                    return gemini_res
-            except Exception:
-                pass
 
-        # Signal-based heuristic fallback algorithm
-        name_lower = filename.lower()
-        is_suspicious = "fake" in name_lower or "swap" in name_lower or "ai" in name_lower or "sora" in name_lower or flicker_score > 15.0
-        is_authentic = "real" in name_lower or "authentic" in name_lower or "news" in name_lower or "camera" in name_lower
+        query_text = f"{signal_res['primaryArtifact']} {' '.join(r.get('label', '') for r in signal_res.get('anomalyRegions', []))}"
+        rag_docs = self.rag.retrieve("image", tags, query_text=query_text, top_k=3)
+        rag_context = self.rag.format_prompt_context(rag_docs)
 
-        if is_authentic:
-            prob = random.randint(4, 12)
-        elif is_suspicious:
-            prob = random.randint(84, 98)
-        else:
-            prob = random.randint(18, 85)
+        mime_type = "image/png"
+        lower = filename.lower()
+        if lower.endswith((".jpg", ".jpeg")):
+            mime_type = "image/jpeg"
+        elif lower.endswith(".webp"):
+            mime_type = "image/webp"
 
-        verdict = "DEEPFAKE" if prob > 60 else "AUTHENTIC"
-
-        frame_points = []
-        for f in range(1, 16):
-            base_score = max(0, min(100, prob + random.randint(-8, 8))) if verdict == "DEEPFAKE" else random.randint(3, 15)
-            frame_points.append({
-                "frame": f * 10,
-                "timestamp": f"00:0{f // 2}.{f % 10}",
-                "anomalyScore": base_score,
-                "flickerIndex": round(random.uniform(0.4, 0.85) if verdict == "DEEPFAKE" else random.uniform(0.02, 0.12), 2),
-                "lipSyncOffsetMs": random.randint(60, 140) if verdict == "DEEPFAKE" else random.randint(0, 12),
-                "isKeyframe": f % 5 == 0,
-                "notes": "Boundary face-swap mask flicker" if f == 5 and verdict == "DEEPFAKE" else None
-            })
-
-        return {
-            "deepfakeProbability": prob,
-            "verdict": verdict,
-            "confidence": 94.6,
-            "fps": fps,
-            "totalFrames": total_frames,
-            "durationSeconds": duration_seconds,
-            "faceSwapDetected": verdict == "DEEPFAKE",
-            "lipSyncMismatch": verdict == "DEEPFAKE",
-            "blinkingRateAnomaly": verdict == "DEEPFAKE",
-            "temporalConsistencyScore": 32.4 if verdict == "DEEPFAKE" else 96.2,
-            "framePoints": frame_points,
-            "technicalBreakdown": [
-                "3D Head pose rotation tensor exhibits micro-discontinuities across keyframes 30-70.",
-                "Phoneme-to-viseme lip geometry mapping drift detected (95ms audio-visual latency offset).",
-                "Spatiotemporal boundary blending artifacts identified along hairline and collar contour."
-            ] if verdict == "DEEPFAKE" else [
-                "3D Head pose rotation matrix aligns continuously across keyframes.",
-                "Phoneme-to-viseme lip geometry mapping exhibits 0ms latency offset.",
-                "Natural facial lighting reflection and organic eye blinking verified."
-            ],
-            "simpleExplanation": [
-                "Lip Sync Mismatch: Lip movements do not align accurately with spoken voice timing.",
-                "Face Boundary Flickering: Slight distortion or blur observed around hairline and jaw edge.",
-                "Unnatural Blinking Rate: Eye blinking is unnaturally rigid or absent across extended frames.",
-                "Face-Swap Warp: Quick head rotations cause temporary facial geometry distortion."
-            ] if verdict == "DEEPFAKE" else [
-                "Perfect Audio-Visual Sync: Lip movement matches spoken sounds accurately in real-time.",
-                "Smooth Head Movement: Turning movements of the head remain natural with continuous lighting.",
-                "Natural Eye Blinking: Eye blinking occurs at an organic human frequency.",
-                "No Boundary Glitches: Hairline and neck boundaries show no face replacement boundaries."
-            ]
-        }
-
-    # ==========================================
-    # 3. AUDIO (VOICE) FORENSIC DETECTION
-    # ==========================================
-    def analyze_audio(self, file_bytes: bytes, filename: str) -> Dict[str, Any]:
-        """
-        Analyzes audio voice sample using Short-Time Fourier Transform (STFT),
-        spectral roll-off at 14.2kHz (detecting neural synthesis codecs),
-        pitch jitter, and Gemini Audio API.
-        """
-        spectral_cutoff_hz = 22050
-        pitch_jitter = 0.85
-
-        if file_bytes and len(file_bytes) > 500:
-            tmp_path = None
-            try:
-                ext = ".mp3"
-                if filename.lower().endswith(".wav"): ext = ".wav"
-                elif filename.lower().endswith(".ogg"): ext = ".ogg"
-                elif filename.lower().endswith(".m4a"): ext = ".m4a"
-
-                tmp_fd, tmp_path = tempfile.mkstemp(suffix=ext)
-                with os.fdopen(tmp_fd, 'wb') as tmp:
-                    tmp.write(file_bytes)
-
-                y, sr = librosa.load(tmp_path, sr=None, duration=10.0)
-                if len(y) > 0:
-                    rolloff = librosa.feature.spectral_rolloff(y=y, sr=sr, roll_percent=0.85)[0]
-                    if len(rolloff) > 0:
-                        spectral_cutoff_hz = int(np.mean(rolloff))
-
-                    f0, _, _ = librosa.pyin(y, fmin=librosa.note_to_hz('C2'), fmax=librosa.note_to_hz('C7'))
-                    if f0 is not None:
-                        valid_f0 = f0[~np.isnan(f0)]
-                        if len(valid_f0) > 1:
-                            pitch_jitter = float(np.std(valid_f0) / (np.mean(valid_f0) + 1e-8))
-            except Exception:
-                pass
-            finally:
-                if tmp_path and os.path.exists(tmp_path):
-                    try:
-                        os.remove(tmp_path)
-                    except Exception:
-                        pass
-
-        # Gemini Audio inspection
-        if file_bytes and len(file_bytes) > 500:
-            mime_type = "audio/mp3"
-            if filename.lower().endswith(".wav"):
-                mime_type = "audio/wav"
-            elif filename.lower().endswith(".ogg"):
-                mime_type = "audio/ogg"
-
-            prompt = (
-                "Inspect this audio voice recording for synthetic neural voice cloning (ElevenLabs, RVC, VALL-E, WaveNet), "
-                "phase discontinuity, monotone pitch flattening, and high frequency spectral roll-off. "
-                "Return ONLY valid JSON matching this schema:\n"
-                "{\n"
-                '  "deepfakeProbability": <0-100>,\n'
-                '  "verdict": "<DEEPFAKE or AUTHENTIC>",\n'
-                '  "confidence": <0-100>,\n'
-                '  "synthesizerType": "<model name or null>",\n'
-                '  "pitchJitter": <number>,\n'
-                '  "spectralCutoffHz": <number>,\n'
-                '  "phaseDiscontinuityScore": <0-100>,\n'
-                '  "backgroundNoiseContinuity": <0-100>,\n'
-                '  "frequencyBins": [{"frequencyHz": "1kHz", "originalLevel": 60, "detectedLevel": 65, "anomalyDelta": 5}],\n'
-                '  "technicalBreakdown": ["point 1", "point 2"],\n'
-                '  "simpleExplanation": ["point 1", "point 2"]\n'
-                "}"
-            )
-            try:
-                gemini_res = self._call_gemini([types.Part.from_bytes(data=file_bytes, mime_type=mime_type), prompt])
-                if gemini_res:
-                    return gemini_res
-            except Exception:
-                pass
-
-        # Signal-based heuristic fallback algorithm
-        name_lower = filename.lower()
-        is_suspicious = "clone" in name_lower or "fake" in name_lower or "tts" in name_lower or "eleven" in name_lower or spectral_cutoff_hz < 15000
-        is_authentic = "real" in name_lower or "authentic" in name_lower or "mic" in name_lower or "voice" in name_lower
-
-        if is_authentic:
-            prob = random.randint(2, 12)
-        elif is_suspicious:
-            prob = random.randint(85, 99)
-        else:
-            prob = random.randint(14, 86)
-
-        verdict = "DEEPFAKE" if prob > 60 else "AUTHENTIC"
-
-        return {
-            "deepfakeProbability": prob,
-            "verdict": verdict,
-            "confidence": 96.4,
-            "synthesizerType": "ElevenLabs Neural Vocal Engine / RVC v2" if verdict == "DEEPFAKE" else None,
-            "pitchJitter": round(0.03 if verdict == "DEEPFAKE" else pitch_jitter, 2),
-            "spectralCutoffHz": 14200 if verdict == "DEEPFAKE" else spectral_cutoff_hz,
-            "phaseDiscontinuityScore": 84.5 if verdict == "DEEPFAKE" else 11.2,
-            "backgroundNoiseContinuity": 22.1 if verdict == "DEEPFAKE" else 95.8,
-            "frequencyBins": [
-                {"frequencyHz": "250Hz", "originalLevel": 42, "detectedLevel": 45, "anomalyDelta": 3},
-                {"frequencyHz": "1kHz", "originalLevel": 68, "detectedLevel": 70, "anomalyDelta": 2},
-                {"frequencyHz": "4kHz", "originalLevel": 48, "detectedLevel": 82, "anomalyDelta": 34},
-                {"frequencyHz": "8kHz", "originalLevel": 28, "detectedLevel": 61, "anomalyDelta": 33},
-                {"frequencyHz": "16kHz", "originalLevel": 14, "detectedLevel": 0, "anomalyDelta": 14}
-            ],
-            "technicalBreakdown": [
-                f"Sharp high-frequency spectral roll-off measured at {spectral_cutoff_hz if verdict == 'AUTHENTIC' else 14200}Hz typical of neural voice codecs.",
-                "Fundamental frequency (F0) lacks natural human micro-tremor and vocal fold emotional dynamics.",
-                "Phase continuity breakdown detected between adjacent Short-Time Fourier Transform (STFT) windows."
-            ] if verdict == "DEEPFAKE" else [
-                f"Full spectral frequency bandwidth verified up to {spectral_cutoff_hz}Hz without neural compression roll-off.",
-                "Vocal fundamental frequency (F0) exhibits natural micro-pitch variations and organic breath cadence.",
-                "Acoustic room reverberation and continuous ambient background noise confirmed."
-            ],
-            "simpleExplanation": [
-                "Robotic Pitch Stability: Voice tone lacks natural human pitch fluctuations and sound warmth.",
-                "Abrupt High-Frequency Cutoff: High sound frequencies drop off unnaturally around 14kHz.",
-                "Background Silence Dropouts: Room noise abruptly disappears whenever the speaker pauses.",
-                "Lack of Breath Dynamics: Voice sounds overly smooth without real throat vibrations or breath intakes."
-            ] if verdict == "DEEPFAKE" else [
-                "Natural Human Pitch: Voice pitch fluctuates organically with natural human speech rhythm.",
-                "Full Audio Spectrum: High and low sound frequencies are present without artificial cutoff.",
-                "Consistent Background Ambience: Room noise and air breathing remain steady throughout recording.",
-                "Realistic Vocal Dynamics: Speech includes natural micro-pauses, breath intakes, and acoustic warmth."
-            ]
-        }
-
-    # ==========================================
-    # 4. SOCIAL MEDIA REEL & LINK FORENSIC DETECTION
-    # ==========================================
-    def analyze_link(self, url: str) -> Dict[str, Any]:
-        """
-        Parses Instagram Reels, YouTube Shorts, YouTube Video, TikTok, or X links.
-        Performs link metadata inspection and multimodal deepfake risk rating.
-        """
-        url_lower = url.lower()
-        platform = "generic"
-        if "instagram.com" in url_lower or "reel" in url_lower:
-            platform = "instagram"
-        elif "youtube.com" in url_lower or "youtu.be" in url_lower or "shorts" in url_lower:
-            platform = "youtube"
-        elif "tiktok.com" in url_lower:
-            platform = "tiktok"
-        elif "x.com" in url_lower or "twitter.com" in url_lower:
-            platform = "x"
-
-        # Gemini Link analysis
+        llm_used = False
         prompt = (
-            f"Analyze this social media media URL for potential synthetic AI video/audio generation or deepfake misinformation: {url}. "
-            "Return ONLY valid JSON matching this schema:\n"
+            "You are a senior digital forensic analyst explaining findings to an everyday non-technical user.\n"
+            "Inspect the attached image carefully for AI generation artifacts, face-swaps, splicing, object removal, or document alteration.\n"
+            f"DL & CV Telemetry: {json.dumps({'signal': metrics, 'dl': signal_res.get('dlMetrics'), 'verdict': signal_res['verdict']})}\n"
+            f"Flagged Regions: {json.dumps(signal_res.get('anomalyRegions', []))}\n"
+            f"Metadata Findings: {json.dumps(meta)}\n\n"
+            f"{rag_context}\n\n"
+            "Return ONLY valid JSON:\n"
             "{\n"
-            '  "url": "' + url + '",\n'
-            '  "platform": "' + platform + '",\n'
-            '  "title": "<post title>",\n'
-            '  "author": "<author handle>",\n'
-            '  "thumbnailUrl": "<image url>",\n'
-            '  "verdict": "<DEEPFAKE or AUTHENTIC>",\n'
-            '  "overallScore": <0-100>,\n'
-            '  "imageComponentScore": <0-100>,\n'
-            '  "videoComponentScore": <0-100>,\n'
-            '  "audioComponentScore": <0-100>,\n'
-            '  "viralRiskLevel": "<CRITICAL or HIGH or LOW>",\n'
-            '  "syntheticOriginLikelihood": "<description>",\n'
-            '  "findingsSummary": "<summary>",\n'
-            '  "extractedMetadata": {"duration": "00:30", "views": "1.5M", "publishDate": "2026-08-05", "compressionArtifacts": "H.264 / AAC"},\n'
-            '  "simpleExplanation": ["point 1", "point 2", "point 3"]\n'
+            '  "visualAssessmentScore": <integer 0-100>,\n'
+            '  "primaryArtifact": "<one concise headline>",\n'
+            '  "aiGeneratorSignature": "<suspected AI tool/edit type or null>",\n'
+            '  "plainSummary": "<2-3 crystal clear sentences in simple human language stating what is in the image, WHICH exact part has a problem (if any), and WHY>",\n'
+            '  "simpleExplanation": ["<plain bullet 1>", "<plain bullet 2>", "<plain bullet 3>"],\n'
+            '  "regionInsights": [\n'
+            '    {"x": <0-100>, "y": <0-100>, "width": <5-80>, "height": <5-80>, "locationName": "<area>", "label": "<short issue tag>", "severity": "<HIGH|MEDIUM|LOW>", "humanReason": "<simple explanation>"}\n'
+            "  ]\n"
             "}"
         )
-        try:
-            gemini_res = self._call_gemini([prompt])
-            if gemini_res:
-                gemini_res["url"] = url
-                return gemini_res
-        except Exception:
-            pass
 
-        # Heuristic link analysis fallback
-        is_suspicious = "synthetic" in url_lower or "fake" in url_lower or "ai" in url_lower or "c3x9" in url_lower or "clone" in url_lower
-        score = random.randint(82, 96) if is_suspicious else random.randint(6, 24)
-        verdict = "DEEPFAKE" if score > 60 else "AUTHENTIC"
+        llm_res = self._call_gemini_json([types.Part.from_bytes(data=file_bytes, mime_type=mime_type), prompt]) if types else None
+        if llm_res:
+            llm_used = True
+            llm_score = max(0, min(100, int(llm_res.get("visualAssessmentScore", signal_res["deepfakeProbability"]))))
+            fused_prob = int(round(0.65 * signal_res["deepfakeProbability"] + 0.35 * llm_score))
+            signal_res["deepfakeProbability"] = fused_prob
+            signal_res["verdict"] = _recompute_verdict(fused_prob)
+            signal_res["confidence"] = round(min(98.5, max(signal_res["confidence"], 88.0)), 1)
+            if llm_res.get("primaryArtifact"):
+                signal_res["primaryArtifact"] = str(llm_res["primaryArtifact"])
+            if llm_res.get("aiGeneratorSignature"):
+                signal_res["aiGeneratorSignature"] = str(llm_res["aiGeneratorSignature"])
+            llm_regions = [_clamp_box(r, i) for i, r in enumerate(llm_res.get("regionInsights") or []) if isinstance(r, dict)]
+            if llm_regions:
+                signal_res["anomalyRegions"] = (llm_regions + signal_res.get("anomalyRegions", []))[:5]
+            signal_res["plainSummary"] = str(llm_res.get("plainSummary") or "").strip()
+            if isinstance(llm_res.get("simpleExplanation"), list) and llm_res["simpleExplanation"]:
+                signal_res["simpleExplanation"] = [str(p) for p in llm_res["simpleExplanation"][:5]]
 
-        title_map = {
-            "instagram": "Viral Instagram Reel Video Stream",
-            "youtube": "YouTube Shorts / Video Stream",
-            "tiktok": "TikTok Short Video Clip",
-            "x": "X (Twitter) Video Broadcast",
-            "generic": "Social Video Stream"
-        }
+        if not signal_res.get("plainSummary"):
+            signal_res["plainSummary"] = self.rag.build_plain_summary(
+                "image",
+                signal_res["verdict"],
+                signal_res["deepfakeProbability"],
+                signal_res.get("anomalyRegions", []),
+                rag_docs,
+            )
+        if not signal_res.get("simpleExplanation"):
+            signal_res["simpleExplanation"] = self._build_offline_simple_points(
+                "image", signal_res["verdict"], signal_res.get("anomalyRegions", []), rag_docs
+            )
 
-        return {
-            "url": url,
-            "platform": platform,
-            "title": title_map.get(platform, "Social Video Stream"),
-            "author": "@ai_media_lab_synthetic" if verdict == "DEEPFAKE" else "@verified_creator_official",
-            "thumbnailUrl": "https://images.unsplash.com/photo-1611162617213-7d7a39e9b1d7?auto=format&fit=crop&w=600&q=80" if platform == "instagram" else "https://images.unsplash.com/photo-1611162616305-c69b3fa7fbe0?auto=format&fit=crop&w=600&q=80",
-            "verdict": verdict,
-            "overallScore": score,
-            "imageComponentScore": max(0, score - random.randint(0, 5)),
-            "videoComponentScore": score,
-            "audioComponentScore": min(100, score + random.randint(0, 4)),
-            "viralRiskLevel": "CRITICAL" if verdict == "DEEPFAKE" and score > 85 else "HIGH" if verdict == "DEEPFAKE" else "LOW",
-            "syntheticOriginLikelihood": "High (Sora / Kling AI Video + Voice Clone)" if verdict == "DEEPFAKE" else "Low (Authentic Live Recording)",
-            "findingsSummary": f"Multimodal forensic inspection of linked {platform.upper()} stream indicates {'high-probability synthetic video temporal frame warping and neural voice clone audio' if verdict == 'DEEPFAKE' else 'natural optical sensor noise, aligned speech harmonics, and authentic lighting'}.",
-            "extractedMetadata": {
-                "duration": "00:32",
-                "views": "1.4M",
-                "publishDate": "2026-08-04",
-                "compressionArtifacts": "H.264 / AAC 48kHz stereo stream"
-            },
-            "simpleExplanation": [
-                "AI Video Generation Clues: Social media clip exhibits artificial frame smoothing and unnatural background motion.",
-                "Voice Cloning Detected: Spoken narrative matches neural AI voice cloning signatures.",
-                "High Misinformation Risk: Clip uses synthesized media that could mislead viewers on social platforms.",
-                "Mismatched Visual Elements: Facial lighting does not match background environment."
-            ] if verdict == "DEEPFAKE" else [
-                "Authentic Live Recording: Camera movement and lighting in this post are consistent with genuine footage.",
-                "Natural Human Speech: Spoken voice exhibits genuine acoustic room ambience and organic vocal dynamics.",
-                "Low Risk of Deception: No signs of synthetic face replacement, voice cloning, or AI generation found.",
-                "Genuine Social Media Media: Video and audio compression artifacts match authentic camera recording."
-            ]
-        }
+        signal_res["ragInsights"] = rag_docs
+        mode_parts = ["PyTorch ViT+Swin" if dl_res else None, "Signal Forensics (ELA/FFT/SRM/ORB)", "Forensic RAG", "Gemini Vision" if llm_used else None]
+        signal_res["analysisMode"] = " + ".join(p for p in mode_parts if p)
+        return signal_res
 
-    # ==========================================
-    # 5. CERTIFIED FORENSIC REPORT GENERATOR
-    # ==========================================
+    # =========================================================================
+    # 2. VIDEO: BATCHED PYTORCH KEYFRAMES + TEMPORAL SIGNALS + RAG + VISION LLM
+    # =========================================================================
+    def analyze_video(self, file_bytes: bytes, filename: str = "video.mp4") -> Dict[str, Any]:
+        signal_res = analyze_video_signals(file_bytes, filename)
+        tags = signal_res.pop("signalTags", [])
+        keyframes_jpeg: List[bytes] = signal_res.pop("_keyframesJpeg", [])
+        sampled_pil_rgb = signal_res.pop("_sampledPilRgb", [])
+        signal_prob = int(signal_res["deepfakeProbability"])
+
+        dl_res = predict_video_dl(sampled_pil_rgb, self.registry)
+        if dl_res:
+            dl_score = int(dl_res["dlScore"])
+            interp_scores = dl_res.get("interpolatedFrameScores", [])
+            for idx, fp in enumerate(signal_res.get("framePoints", [])):
+                if idx < len(interp_scores):
+                    fp["anomalyScore"] = int(round(0.45 * fp["anomalyScore"] + 0.55 * interp_scores[idx]))
+
+            mean_p = dl_res["meanFakeProb"]
+            p90_p = dl_res["p90FakeProb"]
+            if mean_p < 0.40 and p90_p < 0.60 and signal_prob < 42:
+                fused_prob = min(38, int(round(0.40 * signal_prob + 0.60 * dl_score)))
+            else:
+                fused_prob = int(round(0.40 * signal_prob + 0.60 * dl_score))
+
+            signal_res["deepfakeProbability"] = max(2, min(99, fused_prob))
+            signal_res["verdict"] = _recompute_verdict(signal_res["deepfakeProbability"])
+            signal_res["faceSwapDetected"] = bool(signal_res["faceSwapDetected"] or p90_p >= 0.72)
+            signal_res["confidence"] = round(min(98.0, max(signal_res["confidence"], 84.0)), 1)
+
+            if signal_res["verdict"] != "AUTHENTIC" and dl_score >= 58:
+                tags.append("DL_ENSEMBLE_FAKE")
+
+            signal_res["technicalBreakdown"].append(
+                f"PyTorch Batched Keyframe DL ({dl_res['framesEvaluated']} frames): "
+                f"mean={round(mean_p * 100, 1)}%, p90={round(p90_p * 100, 1)}%, temporal DL jitter={dl_res['dlTemporalJitter']:.3f}."
+            )
+
+        rag_docs = self.rag.retrieve("video", tags, query_text=" ".join(signal_res.get("technicalBreakdown", [])), top_k=3)
+        rag_context = self.rag.format_prompt_context(rag_docs)
+
+        llm_used = False
+        if keyframes_jpeg and types:
+            parts: List[Any] = [types.Part.from_bytes(data=kf, mime_type="image/jpeg") for kf in keyframes_jpeg]
+            prompt = (
+                "You are a senior video forensics expert explaining findings to an everyday user.\n"
+                f"Timeline telemetry: FPS={signal_res['fps']}, Duration={signal_res['durationSeconds']}s, "
+                f"TemporalConsistency={signal_res['temporalConsistencyScore']}%, FlaggedTimestamp={signal_res.get('flaggedTimestamp')}, "
+                f"RiskScore={signal_res['deepfakeProbability']}%.\n"
+                f"CV Flagged Regions on peak frame: {json.dumps(signal_res.get('anomalyRegions', []))}\n\n"
+                f"{rag_context}\n\n"
+                "Return ONLY valid JSON:\n"
+                "{\n"
+                '  "visualAssessmentScore": <integer 0-100>,\n'
+                '  "faceSwapDetected": <true|false>,\n'
+                '  "plainSummary": "<2-3 simple sentences stating whether the video is real, edited, or AI-generated, WHICH part/timestamp has the problem, and WHY>",\n'
+                '  "simpleExplanation": ["<plain bullet 1>", "<plain bullet 2>", "<plain bullet 3>"],\n'
+                '  "regionInsights": [\n'
+                '    {"x": <0-100>, "y": <0-100>, "width": <5-80>, "height": <5-80>, "locationName": "<area>", "label": "<short tag>", "severity": "<HIGH|MEDIUM|LOW>", "humanReason": "<simple explanation>"}\n'
+                "  ]\n"
+                "}"
+            )
+            parts.append(prompt)
+            llm_res = self._call_gemini_json(parts)
+            if llm_res:
+                llm_used = True
+                llm_score = max(0, min(100, int(llm_res.get("visualAssessmentScore", signal_res["deepfakeProbability"]))))
+                fused_prob = int(round(0.60 * signal_res["deepfakeProbability"] + 0.40 * llm_score))
+                signal_res["deepfakeProbability"] = fused_prob
+                signal_res["verdict"] = _recompute_verdict(fused_prob)
+                if "faceSwapDetected" in llm_res:
+                    signal_res["faceSwapDetected"] = bool(llm_res["faceSwapDetected"])
+                llm_regions = [_clamp_box(r, i) for i, r in enumerate(llm_res.get("regionInsights") or []) if isinstance(r, dict)]
+                if llm_regions:
+                    signal_res["anomalyRegions"] = (llm_regions + signal_res.get("anomalyRegions", []))[:5]
+                signal_res["plainSummary"] = str(llm_res.get("plainSummary") or "").strip()
+                if isinstance(llm_res.get("simpleExplanation"), list) and llm_res["simpleExplanation"]:
+                    signal_res["simpleExplanation"] = [str(p) for p in llm_res["simpleExplanation"][:5]]
+
+        if not signal_res.get("plainSummary"):
+            signal_res["plainSummary"] = self.rag.build_plain_summary(
+                "video",
+                signal_res["verdict"],
+                signal_res["deepfakeProbability"],
+                signal_res.get("anomalyRegions", []),
+                rag_docs,
+            )
+        if not signal_res.get("simpleExplanation"):
+            signal_res["simpleExplanation"] = self._build_offline_simple_points(
+                "video", signal_res["verdict"], signal_res.get("anomalyRegions", []), rag_docs
+            )
+
+        signal_res["ragInsights"] = rag_docs
+        mode_parts = ["PyTorch Batched ViT+Swin" if dl_res else None, "Temporal Signals", "Forensic RAG", "Gemini Vision" if llm_used else None]
+        signal_res["analysisMode"] = " + ".join(p for p in mode_parts if p)
+        return signal_res
+
+    # =========================================================================
+    # 3. AUDIO: WAV2VEC2 DEEPFAKE CLASSIFIER + STFT DSP + RAG + AUDIO LLM
+    # =========================================================================
+    def analyze_audio(self, file_bytes: bytes, filename: str = "audio.wav") -> Dict[str, Any]:
+        signal_res = analyze_audio_signals(file_bytes, filename)
+        y_16k = signal_res.pop("_y16k", None)
+        tags = signal_res.pop("signalTags", [])
+        signal_prob = int(signal_res["deepfakeProbability"])
+
+        dl_res = predict_audio_dl(y_16k, self.registry) if y_16k is not None else None
+        if dl_res:
+            dl_score = int(dl_res["dlScore"])
+            mean_p = dl_res["wav2vecFakeProb"]
+            fused_prob = int(round(0.65 * dl_score + 0.35 * signal_prob))
+            if mean_p >= 0.88:
+                fused_prob = max(fused_prob, int(round(dl_score * 0.90)))
+            elif mean_p <= 0.15 and signal_prob < 45:
+                fused_prob = min(fused_prob, 32)
+
+            signal_res["deepfakeProbability"] = max(2, min(99, fused_prob))
+            signal_res["verdict"] = _recompute_verdict(signal_res["deepfakeProbability"])
+            signal_res["confidence"] = round(min(98.0, max(signal_res["confidence"], 84.0)), 1)
+
+            if signal_res["verdict"] == "DEEPFAKE":
+                tags.append("AUDIO_DL_SPOOF")
+                if not signal_res.get("synthesizerType"):
+                    signal_res["synthesizerType"] = "Wav2Vec2 Synthetic Speech Profile"
+            elif signal_res["verdict"] == "AUTHENTIC":
+                signal_res["synthesizerType"] = None
+                if "AUDIO_AUTHENTIC_PROSODY" not in tags:
+                    tags.append("AUDIO_AUTHENTIC_PROSODY")
+
+            signal_res["dlMetrics"] = dl_res
+            signal_res["technicalBreakdown"].append(
+                f"PyTorch Wav2Vec2 Audio Classifier ({dl_res['chunksEvaluated']} window(s)): "
+                f"mean={round(mean_p * 100, 1)}% fake, max={round(dl_res['wav2vecMaxProb'] * 100, 1)}%."
+            )
+
+        rag_docs = self.rag.retrieve("audio", tags, query_text=" ".join(signal_res.get("technicalBreakdown", [])), top_k=3)
+        rag_context = self.rag.format_prompt_context(rag_docs)
+
+        llm_used = False
+        if types and len(file_bytes) <= 6 * 1024 * 1024:
+            mime_type = "audio/wav"
+            lower = filename.lower()
+            if lower.endswith(".mp3"):
+                mime_type = "audio/mp3"
+            elif lower.endswith(".ogg"):
+                mime_type = "audio/ogg"
+            elif lower.endswith(".webm"):
+                mime_type = "audio/webm"
+            elif lower.endswith(".m4a"):
+                mime_type = "audio/mp4"
+
+            prompt = (
+                "You are a forensic audio analyst explaining voice analysis to an everyday user.\n"
+                f"Telemetry: Cutoff={signal_res['spectralCutoffHz']}Hz, PitchJitter={signal_res['pitchJitter']}, "
+                f"NoiseContinuity={signal_res['backgroundNoiseContinuity']}%, DL={signal_res.get('dlMetrics')}.\n\n"
+                f"{rag_context}\n\n"
+                "Return ONLY valid JSON:\n"
+                "{\n"
+                '  "audioAssessmentScore": <integer 0-100>,\n'
+                '  "synthesizerType": "<suspected tool/style or null>",\n'
+                '  "plainSummary": "<2-3 simple sentences explaining whether the voice sounds real or cloned and why>",\n'
+                '  "simpleExplanation": ["<plain bullet 1>", "<plain bullet 2>", "<plain bullet 3>"]\n'
+                "}"
+            )
+            llm_res = self._call_gemini_json([types.Part.from_bytes(data=file_bytes, mime_type=mime_type), prompt])
+            if llm_res:
+                llm_used = True
+                llm_score = max(0, min(100, int(llm_res.get("audioAssessmentScore", signal_res["deepfakeProbability"]))))
+                fused_prob = int(round(0.65 * signal_res["deepfakeProbability"] + 0.35 * llm_score))
+                signal_res["deepfakeProbability"] = fused_prob
+                signal_res["verdict"] = _recompute_verdict(fused_prob)
+                if llm_res.get("synthesizerType"):
+                    signal_res["synthesizerType"] = str(llm_res["synthesizerType"])
+                signal_res["plainSummary"] = str(llm_res.get("plainSummary") or "").strip()
+                if isinstance(llm_res.get("simpleExplanation"), list) and llm_res["simpleExplanation"]:
+                    signal_res["simpleExplanation"] = [str(p) for p in llm_res["simpleExplanation"][:5]]
+
+        if not signal_res.get("plainSummary"):
+            signal_res["plainSummary"] = self.rag.build_plain_summary(
+                "audio recording", signal_res["verdict"], signal_res["deepfakeProbability"], [], rag_docs
+            )
+        if not signal_res.get("simpleExplanation"):
+            signal_res["simpleExplanation"] = self._build_offline_simple_points(
+                "audio", signal_res["verdict"], [], rag_docs
+            )
+
+        signal_res["ragInsights"] = rag_docs
+        mode_parts = ["PyTorch Wav2Vec2" if dl_res else None, "STFT Acoustics", "Forensic RAG", "Gemini Audio" if llm_used else None]
+        signal_res["analysisMode"] = " + ".join(p for p in mode_parts if p)
+        return signal_res
+
+    # =========================================================================
+    # 4. SOCIAL LINK & REEL FORENSICS (METADATA + DL THUMBNAIL + RAG)
+    # =========================================================================
+    def analyze_link(self, url: str) -> Dict[str, Any]:
+        signal_res = analyze_link_signals(url)
+        tags = signal_res.pop("signalTags", [])
+        thumb_bytes: bytes = signal_res.pop("_thumbBytes", b"")
+
+        # If thumbnail was fetched, run full DL + Signal evaluation on it!
+        dl_thumb_used = False
+        if thumb_bytes:
+            try:
+                full_thumb = self.analyze_image(thumb_bytes, "link_thumbnail.jpg")
+                dl_thumb_used = True
+                signal_res["overallScore"] = full_thumb["deepfakeProbability"]
+                signal_res["imageComponentScore"] = full_thumb["deepfakeProbability"]
+                signal_res["verdict"] = full_thumb["verdict"]
+                signal_res["anomalyRegions"] = full_thumb.get("anomalyRegions", [])
+                signal_res["elaHeatmapBase64"] = full_thumb.get("elaHeatmapBase64")
+                signal_res["plainSummary"] = full_thumb.get("plainSummary")
+                signal_res["simpleExplanation"] = full_thumb.get("simpleExplanation")
+                signal_res["ragInsights"] = full_thumb.get("ragInsights", [])
+                score = signal_res["overallScore"]
+                v = signal_res["verdict"]
+                signal_res["viralRiskLevel"] = (
+                    "CRITICAL" if v == "DEEPFAKE" and score >= 80
+                    else "HIGH" if v == "DEEPFAKE"
+                    else "MODERATE" if v == "SUSPICIOUS"
+                    else "LOW"
+                )
+                signal_res["analysisMode"] = f"Live Metadata + {full_thumb.get('analysisMode', 'Thumbnail Forensics')}"
+                return signal_res
+            except Exception:
+                pass
+
+        rag_docs = self.rag.retrieve("link", tags, query_text=signal_res.get("findingsSummary", ""), top_k=3)
+        if not signal_res.get("plainSummary"):
+            signal_res["plainSummary"] = signal_res.get("findingsSummary") or self.rag.build_plain_summary(
+                "social media link", signal_res["verdict"], signal_res["overallScore"], [], rag_docs
+            )
+        if not signal_res.get("simpleExplanation"):
+            signal_res["simpleExplanation"] = self._build_offline_simple_points(
+                "social link", signal_res["verdict"], [], rag_docs
+            )
+        signal_res["ragInsights"] = rag_docs
+        signal_res["analysisMode"] = "Live Metadata + Forensic RAG" if not dl_thumb_used else "Live Metadata + DL Thumbnail Forensics"
+        return signal_res
+
+    # =========================================================================
+    # 5. DETERMINISTIC FORENSIC REPORT GENERATOR
+    # =========================================================================
     def generate_report(self, record: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Generates a certified digital forensic verification report with certificate ID.
-        """
-        cert_id = f"TL-{random.randint(100000, 999999)}"
+        payload_bytes = json.dumps(record, sort_keys=True, default=str).encode("utf-8")
+        digest = hashlib.sha256(payload_bytes).hexdigest()[:10].upper()
+        cert_id = f"TL-{digest}"
         return {
             "certificateId": cert_id,
             "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "system": "TruthLens AI Multimodal Forensic Engine v2.0",
+            "system": f"TruthLens AI Forensic Engine v{settings.version}",
             "record": record,
-            "legalDisclaimer": "This forensic report represents a deep learning statistical estimation based on visual, temporal, and acoustic anomaly detection algorithms."
+            "legalDisclaimer": (
+                "This forensic report documents deep learning predictions, signal measurements (ELA, noise residuals, FFT/STFT), "
+                "and retrieval-grounded explanations. It should be reviewed alongside contextual chain-of-custody evidence."
+            ),
         }

@@ -1,0 +1,14 @@
+services:
+  truthlens:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: truthlens-ai
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      CORS_ORIGINS: http://localhost:8000,http://127.0.0.1:8000
+    restart: unless-stopped

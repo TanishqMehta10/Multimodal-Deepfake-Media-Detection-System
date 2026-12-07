@@ -8,21 +8,26 @@ export interface AnomalyRegion {
   y: number; // Percentage 0-100
   width: number;
   height: number;
+  locationName?: string;
   label: string;
   severity: 'HIGH' | 'MEDIUM' | 'LOW';
   description: string;
+  humanReason?: string;
 }
 
-export interface ForensicMetric {
-  name: string;
-  score: number; // 0-100 (higher means more suspicious or authentic depending on label)
-  benchmark: number;
-  description: string;
-  category: 'visual' | 'temporal' | 'spectral' | 'metadata';
+export interface RagInsight {
+  id: string;
+  title: string;
+  category: string;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW';
+  relevanceScore: number;
+  plainExplanation: string;
+  whereToLook: string;
+  technicalSignature?: string;
 }
 
 export interface ImageAnalysis {
-  deepfakeProbability: number; // 0 - 100
+  deepfakeProbability: number;
   verdict: Verdict;
   confidence: number;
   primaryArtifact: string;
@@ -30,10 +35,29 @@ export interface ImageAnalysis {
   lightingConsistencyScore: number;
   edgeBlendingScore: number;
   noisePatternCorrelation: number;
-  aiGeneratorSignature?: string; // e.g., "Midjourney v6 artifact pattern" or "Flux.1 / SDXL latent noise"
+  aiGeneratorSignature?: string | null;
   anomalyRegions: AnomalyRegion[];
   technicalBreakdown: string[];
   simpleExplanation?: string[];
+  plainSummary?: string;
+  ragInsights?: RagInsight[];
+  analysisMode?: string;
+  elaHeatmapBase64?: string;
+  fftSpectrumBase64?: string;
+  aiSaliencyBase64?: string;
+  dlMetrics?: {
+    vitFakeProb?: number | null;
+    swinFakeProb?: number | null;
+    dlScore?: number;
+    consensus?: string;
+  };
+  metadataFindings?: {
+    hasCameraExif?: boolean;
+    cameraModel?: string | null;
+    software?: string | null;
+    aiTags?: string[];
+    editingTags?: string[];
+  };
 }
 
 export interface VideoFramePoint {
@@ -43,7 +67,7 @@ export interface VideoFramePoint {
   flickerIndex: number;
   lipSyncOffsetMs: number;
   isKeyframe: boolean;
-  notes?: string;
+  notes?: string | null;
 }
 
 export interface VideoAnalysis {
@@ -58,8 +82,15 @@ export interface VideoAnalysis {
   blinkingRateAnomaly: boolean;
   temporalConsistencyScore: number;
   framePoints: VideoFramePoint[];
+  anomalyRegions?: AnomalyRegion[];
+  flaggedKeyframeBase64?: string;
+  flaggedTimestamp?: string;
+  elaHeatmapBase64?: string;
   technicalBreakdown: string[];
   simpleExplanation?: string[];
+  plainSummary?: string;
+  ragInsights?: RagInsight[];
+  analysisMode?: string;
 }
 
 export interface SpectralFrequencyBin {
@@ -73,7 +104,7 @@ export interface AudioAnalysis {
   deepfakeProbability: number;
   verdict: Verdict;
   confidence: number;
-  synthesizerType?: string; // e.g., "ElevenLabs Neural v2", "RVC v2 Model", "Bark TTS"
+  synthesizerType?: string | null;
   pitchJitter: number;
   spectralCutoffHz: number;
   phaseDiscontinuityScore: number;
@@ -81,6 +112,9 @@ export interface AudioAnalysis {
   frequencyBins: SpectralFrequencyBin[];
   technicalBreakdown: string[];
   simpleExplanation?: string[];
+  plainSummary?: string;
+  ragInsights?: RagInsight[];
+  analysisMode?: string;
 }
 
 export interface LinkAnalysis {
@@ -88,7 +122,8 @@ export interface LinkAnalysis {
   platform: 'instagram' | 'youtube' | 'tiktok' | 'x' | 'generic';
   title: string;
   author: string;
-  thumbnailUrl?: string;
+  description?: string | null;
+  thumbnailUrl?: string | null;
   verdict: Verdict;
   overallScore: number;
   imageComponentScore: number;
@@ -103,7 +138,30 @@ export interface LinkAnalysis {
     publishDate?: string;
     compressionArtifacts: string;
   };
+  anomalyRegions?: AnomalyRegion[];
+  elaHeatmapBase64?: string | null;
   simpleExplanation?: string[];
+  plainSummary?: string;
+  ragInsights?: RagInsight[];
+  analysisMode?: string;
+}
+
+export interface HealthStatus {
+  status: string;
+  version: string;
+  geminiConfigured: boolean;
+  ragKbCount: number;
+  maxUploadMb: number;
+  dlStatus?: {
+    dlEnabled: boolean;
+    device: string;
+    modelsLoaded: {
+      imageVit: boolean;
+      imageSwin: boolean;
+      audioWav2vec: boolean;
+    };
+    customWeightsDetected?: string[];
+  };
 }
 
 export interface DetectionRecord {
@@ -111,20 +169,8 @@ export interface DetectionRecord {
   timestamp: string;
   title: string;
   type: MediaCategory;
-  mediaUrl?: string;
   verdict: Verdict;
   probability: number;
   summary: string;
   details: ImageAnalysis | VideoAnalysis | AudioAnalysis | LinkAnalysis;
-}
-
-export interface MediaSample {
-  id: string;
-  title: string;
-  category: MediaCategory;
-  thumbnail: string;
-  mediaUrl: string;
-  isDeepfake: boolean;
-  description: string;
-  sourceLabel: string;
 }

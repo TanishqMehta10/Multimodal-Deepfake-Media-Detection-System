@@ -1,12 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { VideoAnalysis, Verdict } from '../types';
 import { GlassCard } from './GlassCard';
+import { VerdictBanner } from './VerdictBanner';
+import { ForensicExplainPanel } from './ForensicExplainPanel';
 import { useTheme } from '../context/ThemeContext';
 import {
   Video,
+  Camera,
   Upload,
-  AlertTriangle,
-  CheckCircle2,
   Play,
   Pause,
   RefreshCw,
@@ -14,9 +15,7 @@ import {
   Activity,
   FileCheck,
   Layers,
-  Lightbulb,
-  Sparkles,
-  Film
+  AlertCircle
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -30,70 +29,55 @@ import {
 } from 'recharts';
 
 interface VideoDetectorProps {
-  onAnalyze: (videoBase64?: string, sampleId?: string, filename?: string) => Promise<VideoAnalysis>;
+  onAnalyze: (input: { file?: File; filename?: string }) => Promise<VideoAnalysis>;
+  onOpenLiveVideoCamera: () => void;
   onSaveToHistory: (type: 'video', title: string, verdict: Verdict, probability: number, details: VideoAnalysis) => void;
   onOpenReport: (title: string, type: 'video', verdict: Verdict, probability: number, details: VideoAnalysis) => void;
+  externalScan?: { videoUrl: string; file?: File; title: string; analysis?: VideoAnalysis; isPending?: boolean; error?: string | null } | null;
 }
-
-const SAMPLE_VIDEOS = [
-  {
-    id: 'sample-deepfake-1',
-    title: 'AI Face-Swap Speech (Deepfake)',
-    subtitle: 'Political candidate speech with latent face swap & lip drift',
-    verdict: 'DEEPFAKE',
-    filename: 'ai_faceswap_speech_deepfake.mp4',
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
-  },
-  {
-    id: 'sample-authentic-1',
-    title: 'Authentic Studio Broadcast (Real)',
-    subtitle: 'Live newsroom footage with authentic temporal optical flow',
-    verdict: 'AUTHENTIC',
-    filename: 'authentic_news_broadcast.mp4',
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4'
-  },
-  {
-    id: 'sample-deepfake-2',
-    title: 'Synthesized Social Reel (Deepfake)',
-    subtitle: 'Neural voice clone & animated portrait face mask',
-    verdict: 'DEEPFAKE',
-    filename: 'synthesized_portrait_reel_deepfake.mp4',
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4'
-  }
-];
 
 export const VideoDetector: React.FC<VideoDetectorProps> = ({
   onAnalyze,
+  onOpenLiveVideoCamera,
   onSaveToHistory,
-  onOpenReport
+  onOpenReport,
+  externalScan
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [selectedVideoUrl, setSelectedVideoUrl] = useState<string>(SAMPLE_VIDEOS[0].videoUrl);
-  const [selectedVideoBase64, setSelectedVideoBase64] = useState<string | null>(null);
-  const [selectedTitle, setSelectedTitle] = useState<string>(SAMPLE_VIDEOS[0].title);
-  const [currentSampleId, setCurrentSampleId] = useState<string>(SAMPLE_VIDEOS[0].id);
+  const [selectedVideoUrl, setSelectedVideoUrl] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedTitle, setSelectedTitle] = useState<string>('');
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<VideoAnalysis | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [frameViewMode, setFrameViewMode] = useState<'keyframe' | 'ela'>('keyframe');
+  const [activeRegionId, setActiveRegionId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState<boolean>(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-run analysis on initial render with first sample
   useEffect(() => {
-    runDetection(undefined, SAMPLE_VIDEOS[0].id, SAMPLE_VIDEOS[0].filename);
-  }, []);
+    if (externalScan) {
+      setSelectedVideoUrl(externalScan.videoUrl);
+      setSelectedFile(externalScan.file ?? null);
+      setSelectedTitle(externalScan.title);
+      setAnalysis(externalScan.analysis ?? null);
+      setIsAnalyzing(!!externalScan.isPending);
+      setErrorMsg(externalScan.error ?? null);
+      setIsPlaying(false);
+    }
+  }, [externalScan]);
 
-  const handleSelectSample = (sample: typeof SAMPLE_VIDEOS[0]) => {
-    setSelectedVideoUrl(sample.videoUrl);
-    setSelectedTitle(sample.title);
-    setCurrentSampleId(sample.id);
-    setSelectedVideoBase64(null);
-    setIsPlaying(false);
-    runDetection(undefined, sample.id, sample.filename);
-  };
+  useEffect(() => {
+    return () => {
+      if (selectedVideoUrl && selectedVideoUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(selectedVideoUrl);
+      }
+    };
+  }, [selectedVideoUrl]);
 
   const handleFileUpload = (file: File) => {
     if (selectedVideoUrl && selectedVideoUrl.startsWith('blob:')) {
@@ -101,24 +85,11 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
     }
     const url = URL.createObjectURL(file);
     setSelectedVideoUrl(url);
+    setSelectedFile(file);
     setSelectedTitle(file.name);
-    setCurrentSampleId('');
     setIsPlaying(false);
-
-    // Limit base64 string size to max 3MB to prevent browser memory allocation crashes & payload errors
-    const maxBytes = 3 * 1024 * 1024;
-    const chunkToRead = file.size > maxBytes ? file.slice(0, maxBytes) : file;
-
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const base64 = e.target?.result as string;
-      setSelectedVideoBase64(base64);
-      runDetection(base64, undefined, file.name);
-    };
-    reader.onerror = () => {
-      runDetection(undefined, undefined, file.name);
-    };
-    reader.readAsDataURL(chunkToRead);
+    setActiveRegionId(null);
+    runDetection(file, file.name);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -129,20 +100,19 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
     }
   };
 
-  const runDetection = async (base64?: string, sampleId?: string, filename?: string) => {
-    const targetBase64 = base64 || selectedVideoBase64 || undefined;
-    const targetSampleId = sampleId || currentSampleId || undefined;
-    const targetTitle = filename || selectedTitle || 'Uploaded Video';
+  const runDetection = async (overrideFile?: File, overrideName?: string) => {
+    const fileToScan = overrideFile || selectedFile;
+    const title = overrideName || selectedTitle || 'Uploaded Video';
+    if (!fileToScan) return;
 
     setIsAnalyzing(true);
+    setErrorMsg(null);
     try {
-      const res = await onAnalyze(targetBase64, targetSampleId, targetTitle);
-      if (res) {
-        setAnalysis(res);
-        onSaveToHistory('video', targetTitle, res.verdict, res.deepfakeProbability, res);
-      }
-    } catch (err) {
-      console.error('Video analysis error:', err);
+      const res = await onAnalyze({ file: fileToScan, filename: title });
+      setAnalysis(res);
+      onSaveToHistory('video', title, res.verdict, res.deepfakeProbability, res);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to analyze video. Ensure the FastAPI backend is running.');
     } finally {
       setIsAnalyzing(false);
     }
@@ -159,138 +129,111 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
     }
   };
 
+  const headlineMap: Record<Verdict, string> = {
+    DEEPFAKE: 'SYNTHETIC OR MANIPULATED VIDEO',
+    SUSPICIOUS: 'TEMPORAL ANOMALIES DETECTED',
+    UNCERTAIN: 'INCONCLUSIVE VIDEO SCAN',
+    AUTHENTIC: 'AUTHENTIC VIDEO STREAM'
+  };
+
   return (
-    <div className="space-y-8">
-      {/* Header */}
+    <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className={`text-2xl sm:text-3xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-            <span className="p-2 rounded-xl bg-purple-500/10 border border-purple-400/30 text-purple-500 dark:text-purple-400">
-              <Video className="w-6 h-6" />
+          <h2 className={`text-2xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+            <span className={`p-2 rounded-xl border ${isDark ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-400' : 'bg-indigo-50 border-indigo-200 text-indigo-600'}`}>
+              <Video className="w-5 h-5" />
             </span>
-            <span>Video Deepfake Inspection Engine</span>
+            <span>Video Temporal & Keyframe Forensics</span>
           </h2>
           <p className={`text-sm mt-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-            Frame-by-frame 3D head pose matrix tracking, lip-sync phoneme offset calculation, and facial mask boundary flicker detection.
+            Samples keyframes across the full video timeline to detect temporal flicker, spliced cuts, face-swap grain disparities, and ELA anomalies.
           </p>
         </div>
+
+        <button
+          onClick={onOpenLiveVideoCamera}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center space-x-2 cursor-pointer self-start md:self-auto ${
+            isDark ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200' : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+          }`}
+        >
+          <Camera className="w-4 h-4 text-indigo-500" />
+          <span>Record Live Camera</span>
+        </button>
       </div>
 
-      {/* Preset Sample Videos Selector */}
-      <div className="space-y-2">
-        <label className={`text-xs font-bold uppercase tracking-wider flex items-center space-x-2 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-          <Film className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400" />
-          <span>Quick Preset Sample Videos</span>
-        </label>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {SAMPLE_VIDEOS.map((sample) => {
-            const isSelected = currentSampleId === sample.id;
-            return (
-              <button
-                key={sample.id}
-                onClick={() => handleSelectSample(sample)}
-                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                  isSelected
-                    ? isDark
-                      ? 'bg-purple-500/20 border-purple-400/60 text-white shadow-[0_0_20px_rgba(168,85,247,0.25)]'
-                      : 'bg-purple-50 border-purple-300 text-purple-950 shadow-sm'
-                    : isDark
-                    ? 'bg-slate-900/60 border-white/10 hover:border-white/20 text-slate-300'
-                    : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    sample.verdict === 'DEEPFAKE'
-                      ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300'
-                      : 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                  }`}>
-                    {sample.verdict}
-                  </span>
-                  {isSelected && <Sparkles className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400 animate-pulse" />}
-                </div>
-                <div className="text-xs font-bold truncate">{sample.title}</div>
-                <div className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{sample.subtitle}</div>
-              </button>
-            );
-          })}
+      {errorMsg && (
+        <div className={`p-4 rounded-xl border flex items-center space-x-3 text-xs ${isDark ? 'bg-rose-500/10 border-rose-500/40 text-rose-200' : 'bg-rose-50 border-rose-300 text-rose-800'}`}>
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+          <span>{errorMsg}</span>
         </div>
-      </div>
+      )}
 
-      {/* Main Video Inspection Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
-        {/* Left Column: Video Viewport & Uploader (5 cols) */}
-        <div className="lg:col-span-5 space-y-6">
-          <GlassCard glowColor="purple">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column: Video Player & Flagged Keyframe */}
+        <div className="lg:col-span-5 space-y-5">
+          <GlassCard>
             <div className="flex items-center justify-between mb-3">
               <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                <Layers className="w-4 h-4 text-purple-500 dark:text-purple-400" />
+                <Layers className="w-4 h-4 text-indigo-500" />
                 <span>Video Stream Viewport</span>
               </h3>
-              <span className={`text-xs truncate max-w-[160px] font-medium ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
-                {selectedTitle}
-              </span>
+              {selectedTitle && (
+                <span className={`text-xs truncate max-w-[160px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  {selectedTitle}
+                </span>
+              )}
             </div>
 
-            {/* Video Player Display */}
-            <div
-              className={`relative rounded-xl overflow-hidden border aspect-video flex items-center justify-center group ${
-                isDark ? 'bg-slate-950 border-white/10' : 'bg-slate-100 border-slate-200'
-              }`}
-            >
-              <video
-                ref={videoRef}
-                src={selectedVideoUrl}
-                className="w-full h-full object-contain"
-                onEnded={() => setIsPlaying(false)}
-                controls={false}
-                loop
-                muted
-              />
-
-              {/* Scanning Laser Line Effect during Analysis */}
-              {isAnalyzing && (
-                <div className="absolute inset-x-0 h-1 bg-gradient-to-r from-transparent via-purple-400 to-transparent shadow-[0_0_20px_#a855f7] animate-bounce z-20" />
-              )}
-
-              {/* Anomaly Highlight Overlay Box on Deepfake Video */}
-              {analysis && analysis.verdict === 'DEEPFAKE' && (
-                <div className="absolute inset-x-12 top-6 bottom-10 border-2 border-rose-500/80 bg-rose-500/15 rounded-lg shadow-[0_0_25px_rgba(244,63,94,0.4)] pointer-events-none flex flex-col justify-between p-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-500/50">
-                      ⚠️ 3D Head Pose Matrix Divergence
-                    </span>
-                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-500/50">
-                      Lip Sync Drift: +110ms
-                    </span>
-                  </div>
+            <div className={`relative rounded-xl overflow-hidden border aspect-video flex items-center justify-center group ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+              {selectedVideoUrl ? (
+                <>
+                  <video
+                    ref={videoRef}
+                    src={selectedVideoUrl}
+                    className="w-full h-full object-contain"
+                    onEnded={() => setIsPlaying(false)}
+                    controls={false}
+                    loop
+                  />
+                  {isAnalyzing && (
+                    <div className="absolute inset-0 bg-slate-950/60 flex flex-col items-center justify-center text-white text-xs space-y-2 z-20">
+                      <RefreshCw className="w-6 h-6 animate-spin text-indigo-400" />
+                      <span className="font-semibold">Sampling Keyframes & Analyzing Motion...</span>
+                    </div>
+                  )}
+                  <button
+                    onClick={togglePlay}
+                    className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/10 transition-colors cursor-pointer"
+                  >
+                    <div className="p-3.5 rounded-full bg-slate-900/80 hover:bg-indigo-600 text-white transition-colors">
+                      {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
+                    </div>
+                  </button>
+                </>
+              ) : (
+                <div className="p-8 text-center text-slate-400">
+                  <Video className="w-10 h-10 mx-auto mb-2 opacity-60" />
+                  <p className={`text-sm font-medium ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>Upload an MP4, WebM, or MOV video</p>
                 </div>
               )}
-
-              {/* Custom Play/Pause Overlay */}
-              <button
-                onClick={togglePlay}
-                className="absolute inset-0 flex items-center justify-center bg-black/25 group-hover:bg-black/15 transition-all cursor-pointer"
-              >
-                <div className="p-4 rounded-full bg-purple-600/85 hover:bg-purple-500 text-white shadow-[0_0_25px_rgba(168,85,247,0.6)] transition-transform group-hover:scale-110">
-                  {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
-                </div>
-              </button>
             </div>
 
-            {/* Video Drag & Drop Uploader */}
+            {/* Drag & Drop Uploader */}
             <div
-              onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
               onDragLeave={() => setDragActive(false)}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
-              className={`mt-4 p-4 border-2 border-dashed rounded-xl text-center cursor-pointer transition-all ${
+              className={`mt-4 p-4 border-2 border-dashed rounded-xl text-center cursor-pointer transition-colors ${
                 dragActive
-                  ? 'border-purple-500 bg-purple-500/10'
+                  ? 'border-indigo-500 bg-indigo-500/10'
                   : isDark
-                  ? 'border-white/10 hover:border-purple-400 bg-slate-950/40 text-slate-300'
-                  : 'border-slate-300 hover:border-purple-500 bg-slate-50 text-slate-700'
+                  ? 'border-slate-700 hover:border-indigo-400 bg-slate-950/40 text-slate-300'
+                  : 'border-slate-300 hover:border-indigo-500 bg-slate-50 text-slate-700'
               }`}
             >
               <input
@@ -301,223 +244,193 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
                 onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
               />
               <div className="flex flex-col items-center justify-center space-y-1">
-                <Upload className="w-5 h-5 text-purple-500 dark:text-purple-400" />
+                <Upload className="w-4 h-4 text-indigo-500" />
                 <span className="text-xs font-semibold">Click or drag & drop video file</span>
-                <span className="text-[10px] text-slate-400">Supports MP4, WEBM, MOV video files</span>
+                <span className="text-[10px] text-slate-500">MP4, WebM, MOV, AVI supported</span>
               </div>
             </div>
 
-            {/* Manual Run Analysis Trigger Button */}
             <button
               id="btn-run-video-analysis"
-              disabled={isAnalyzing}
+              disabled={isAnalyzing || !selectedFile}
               onClick={() => runDetection()}
-              className="mt-4 w-full py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-500 hover:opacity-90 disabled:opacity-50 text-white shadow-[0_0_20px_rgba(168,85,247,0.3)] transition-all flex items-center justify-center space-x-2 cursor-pointer"
+              className="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition-colors flex items-center justify-center space-x-2 cursor-pointer"
             >
               {isAnalyzing ? (
                 <>
-                  <RefreshCw className="w-4 h-4 animate-spin text-purple-300" />
-                  <span>Scanning Frame Keypoints & Audio Tracks...</span>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Scanning Timeline Keyframes...</span>
                 </>
               ) : (
                 <>
-                  <Zap className="w-4 h-4 text-yellow-300" />
-                  <span>Execute Frame-by-Frame Detection</span>
+                  <Zap className="w-4 h-4" />
+                  <span>Re-Run Video Scan</span>
                 </>
               )}
             </button>
           </GlassCard>
+
+          {/* Peak-Anomaly Keyframe Inspector */}
+          {analysis?.flaggedKeyframeBase64 && (
+            <GlassCard>
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <h4 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    Peak-Risk Keyframe ({analysis.flaggedTimestamp || '00:00.0'})
+                  </h4>
+                  <p className="text-[11px] text-slate-500">Spatial localization on highest-anomaly frame</p>
+                </div>
+                {analysis.elaHeatmapBase64 && (
+                  <div className={`flex p-0.5 rounded-lg border text-[10px] ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+                    <button
+                      onClick={() => setFrameViewMode('keyframe')}
+                      className={`px-2 py-1 rounded font-semibold cursor-pointer ${
+                        frameViewMode === 'keyframe' ? 'bg-indigo-600 text-white' : 'text-slate-500'
+                      }`}
+                    >
+                      Frame
+                    </button>
+                    <button
+                      onClick={() => setFrameViewMode('ela')}
+                      className={`px-2 py-1 rounded font-semibold cursor-pointer ${
+                        frameViewMode === 'ela' ? 'bg-indigo-600 text-white' : 'text-slate-500'
+                      }`}
+                    >
+                      ELA
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="relative rounded-xl overflow-hidden border border-slate-800 aspect-video bg-slate-950">
+                <img
+                  src={frameViewMode === 'ela' && analysis.elaHeatmapBase64 ? analysis.elaHeatmapBase64 : analysis.flaggedKeyframeBase64}
+                  alt="Flagged keyframe"
+                  className="w-full h-full object-contain"
+                />
+                {frameViewMode === 'keyframe' &&
+                  analysis.anomalyRegions?.map((reg) => (
+                    <div
+                      key={reg.id}
+                      onMouseEnter={() => setActiveRegionId(reg.id)}
+                      onMouseLeave={() => setActiveRegionId(null)}
+                      style={{
+                        left: `${reg.x}%`,
+                        top: `${reg.y}%`,
+                        width: `${reg.width}%`,
+                        height: `${reg.height}%`
+                      }}
+                      className={`absolute border-2 rounded ${
+                        activeRegionId === reg.id ? 'border-amber-400 bg-amber-400/20' : 'border-rose-500 bg-rose-500/15'
+                      }`}
+                    >
+                      <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-slate-950/90 text-[9px] font-bold text-white whitespace-nowrap">
+                        {reg.label}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </GlassCard>
+          )}
         </div>
 
-        {/* Right Column: Temporal Analysis & Timeline Chart (7 cols) */}
+        {/* Right Column: Verdict, Timeline & RAG Explanations */}
         <div className="lg:col-span-7 space-y-6">
-          {analysis ? (() => {
-            const safeFramePoints = Array.isArray(analysis.framePoints) && analysis.framePoints.length > 0
-              ? analysis.framePoints
-              : Array.from({ length: 15 }, (_, i) => ({
-                  frame: (i + 1) * 10,
-                  timestamp: `00:0${Math.floor((i + 1) / 2)}.${(i + 1) % 10}`,
-                  anomalyScore: analysis.verdict === 'DEEPFAKE' ? Math.floor(Math.random() * 15) + 80 : Math.floor(Math.random() * 10) + 4,
-                  flickerIndex: analysis.verdict === 'DEEPFAKE' ? 0.65 : 0.04,
-                  lipSyncOffsetMs: analysis.verdict === 'DEEPFAKE' ? 110 : 3,
-                  isKeyframe: i % 5 === 0
-                }));
+          {analysis ? (
+            <GlassCard>
+              <VerdictBanner
+                verdict={analysis.verdict}
+                probability={analysis.deepfakeProbability}
+                confidence={analysis.confidence}
+                eyebrow="Video Forensic Verdict"
+                headline={headlineMap[analysis.verdict]}
+                subtitle={
+                  analysis.verdict === 'AUTHENTIC'
+                    ? 'Consistent temporal noise floor and smooth frame transitions'
+                    : 'Temporal instability or keyframe spatial anomalies detected'
+                }
+                isDark={isDark}
+              />
 
-            const safeTechnicalBreakdown = Array.isArray(analysis.technicalBreakdown) && analysis.technicalBreakdown.length > 0
-              ? analysis.technicalBreakdown
-              : analysis.verdict === 'DEEPFAKE'
-              ? [
-                  '3D Head pose rotation matrix divergence across frame keypoints.',
-                  'Phoneme-to-viseme lip geometry mapping drift detected (110ms audio-visual latency).',
-                  'Spatiotemporal boundary blending artifacts identified along hairline and jaw contour.'
-                ]
-              : [
-                  '3D Head pose rotation matrix aligns continuously across frame keypoints.',
-                  'Phoneme-to-viseme lip geometry mapping shows zero drift offset.',
-                  'Natural blinking rate and facial boundary lighting verified.'
-                ];
-
-            const safeSimpleExplanation = Array.isArray(analysis.simpleExplanation) && analysis.simpleExplanation.length > 0
-              ? analysis.simpleExplanation
-              : analysis.verdict === 'DEEPFAKE'
-              ? [
-                  "Lip Sync Delay: Lip movements don't line up accurately with spoken words.",
-                  'Face Boundary Flickering: Slight glitching or blurriness noticed around the edges of the face and hairline.',
-                  'Unnatural Blinking: Eye blinking rate is either unnaturally rigid or absent.',
-                  'Face-Swap Glitches: When the head turns quickly, the face temporarily distorts or shifts position.'
-                ]
-              : [
-                  'Perfect Audio-Visual Sync: Lip movement matches spoken sounds accurately in real-time.',
-                  'Smooth Head Movement: Turning movements of the head remain natural with continuous lighting.',
-                  'Natural Eye Blinking: Eye blinking occurs at an organic human frequency.',
-                  'No Boundary Glitches: Hairline and neck boundaries show no face replacement boundaries.'
-                ];
-
-            return (
-            <GlassCard glowColor={analysis.verdict === 'DEEPFAKE' ? 'rose' : 'emerald'}>
-              {/* Verdict Header */}
-              <div
-                className={`p-5 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 ${
-                  analysis.verdict === 'DEEPFAKE'
-                    ? 'bg-rose-500/10 border-rose-500/40 text-rose-500 dark:text-rose-200 shadow-[0_0_25px_rgba(244,63,94,0.2)]'
-                    : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-200 shadow-[0_0_25px_rgba(16,185,129,0.2)]'
-                }`}
-              >
-                <div className="flex items-center space-x-3">
-                  <div
-                    className={`p-3 rounded-xl ${
-                      analysis.verdict === 'DEEPFAKE' ? 'bg-rose-500/20 text-rose-500 dark:text-rose-400' : 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                    }`}
-                  >
-                    {analysis.verdict === 'DEEPFAKE' ? (
-                      <AlertTriangle className="w-8 h-8" />
-                    ) : (
-                      <CheckCircle2 className="w-8 h-8" />
-                    )}
-                  </div>
-                  <div>
-                    <div className={`text-xs uppercase font-bold tracking-widest ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Video Verdict</div>
-                    <div className="text-2xl font-black tracking-tight">
-                      {analysis.verdict === 'DEEPFAKE' ? 'DEEPFAKE VIDEO DETECTED' : 'AUTHENTIC VIDEO STREAM'}
-                    </div>
-                    <p className="text-xs opacity-90 mt-0.5">
-                      {analysis.verdict === 'DEEPFAKE'
-                        ? 'Face-swap mask misalignment & lip sync drift'
-                        : 'Consistent temporal optical flow and authentic audio sync'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <div className={`text-3xl font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{analysis.deepfakeProbability}%</div>
-                  <div className={`text-[10px] uppercase font-bold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Deepfake Risk</div>
-                </div>
-              </div>
-
-              {/* Key Flags Badges */}
               <div className="grid grid-cols-3 gap-3 mb-6">
-                <FlagCard label="Face Swap" active={!!analysis.faceSwapDetected} isDark={isDark} />
-                <FlagCard label="Lip Sync Mismatch" active={!!analysis.lipSyncMismatch} isDark={isDark} />
-                <FlagCard label="Blink Anomaly" active={!!analysis.blinkingRateAnomaly} isDark={isDark} />
+                <FlagCard label="Face / Subject Disparity" active={!!analysis.faceSwapDetected} isDark={isDark} />
+                <FlagCard label="Timeline Splice / Flicker" active={!!analysis.lipSyncMismatch} isDark={isDark} />
+                <FlagCard label="Temporal Consistency" value={`${analysis.temporalConsistencyScore}%`} active={analysis.temporalConsistencyScore < 65} isDark={isDark} />
               </div>
 
-              {/* Temporal Anomaly Timeline Chart using Recharts */}
-              <div className={`p-4 rounded-xl border mb-6 ${isDark ? 'bg-slate-950/80 border-white/10' : 'bg-slate-50 border-slate-200'}`}>
+              {/* Timeline Chart */}
+              <div className={`p-4 rounded-xl border mb-6 ${isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                 <div className="flex items-center justify-between mb-3">
                   <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center space-x-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                    <Activity className="w-4 h-4 text-purple-500 dark:text-purple-400" />
+                    <Activity className="w-4 h-4 text-indigo-500" />
                     <span>Frame Anomaly Score Over Timeline</span>
                   </h4>
-                  <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    FPS: {analysis.fps || 30} | Total Frames: {analysis.totalFrames || 150}
+                  <span className="text-[11px] text-slate-500">
+                    {analysis.fps} FPS • {analysis.durationSeconds}s • {analysis.totalFrames} frames
                   </span>
                 </div>
                 <div className="h-48 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={safeFramePoints}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "#1e293b" : "#e2e8f0"} />
-                      <XAxis dataKey="timestamp" stroke={isDark ? "#64748b" : "#64748b"} tick={{ fontSize: 10 }} />
-                      <YAxis domain={[0, 100]} stroke={isDark ? "#64748b" : "#64748b"} tick={{ fontSize: 10 }} />
+                    <LineChart data={analysis.framePoints}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#1e293b' : '#e2e8f0'} />
+                      <XAxis dataKey="timestamp" stroke="#64748b" tick={{ fontSize: 10 }} />
+                      <YAxis domain={[0, 100]} stroke="#64748b" tick={{ fontSize: 10 }} />
                       <Tooltip
                         contentStyle={{
                           backgroundColor: isDark ? '#0f172a' : '#ffffff',
                           borderColor: isDark ? '#334155' : '#cbd5e1',
                           borderRadius: '8px',
-                          color: isDark ? '#f8fafc' : '#0f172a'
+                          color: isDark ? '#f8fafc' : '#0f172a',
+                          fontSize: '12px'
                         }}
                       />
-                      <ReferenceLine y={50} stroke="#f43f5e" strokeDasharray="3 3" label={{ value: 'Risk Threshold', fill: '#f43f5e', fontSize: 10 }} />
+                      <ReferenceLine y={60} stroke="#f43f5e" strokeDasharray="3 3" />
                       <Line
                         type="monotone"
                         dataKey="anomalyScore"
-                        stroke={analysis.verdict === 'DEEPFAKE' ? '#f43f5e' : '#10b981'}
+                        name="Anomaly Score"
+                        stroke={analysis.verdict === 'DEEPFAKE' ? '#f43f5e' : analysis.verdict === 'SUSPICIOUS' ? '#f59e0b' : '#10b981'}
                         strokeWidth={2}
                         dot={{ r: 3 }}
-                        activeDot={{ r: 6 }}
                       />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              {/* Easy Explanation Section for Everyone */}
-              <div className={`p-4 rounded-xl border space-y-2 mb-6 ${isDark ? 'bg-purple-950/30 border-purple-500/30' : 'bg-purple-50/80 border-purple-200'}`}>
-                <div className="flex items-center justify-between mb-1">
-                  <h5 className={`text-xs font-bold uppercase tracking-wider flex items-center space-x-2 ${isDark ? 'text-purple-300' : 'text-purple-900'}`}>
-                    <Lightbulb className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                    <span>Simple Explanation (Key Points for Everyone)</span>
-                  </h5>
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${isDark ? 'bg-purple-500/20 text-purple-300' : 'bg-purple-200 text-purple-800'}`}>
-                    In Plain Words
-                  </span>
-                </div>
-                {safeSimpleExplanation.map((item, idx) => (
-                  <div key={idx} className={`text-xs flex items-start space-x-2 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                    <span className="text-purple-500 dark:text-purple-400 font-bold">•</span>
-                    <span>{item}</span>
-                  </div>
-                ))}
-              </div>
+              <ForensicExplainPanel
+                isDark={isDark}
+                plainSummary={analysis.plainSummary}
+                simpleExplanation={analysis.simpleExplanation}
+                anomalyRegions={analysis.anomalyRegions}
+                ragInsights={analysis.ragInsights}
+                technicalBreakdown={analysis.technicalBreakdown}
+                analysisMode={analysis.analysisMode}
+                activeRegionId={activeRegionId}
+                onSelectRegion={setActiveRegionId}
+              />
 
-              {/* Technical Audit Log */}
-              <div className={`p-4 rounded-xl border space-y-2 mb-6 ${isDark ? 'bg-slate-950/60 border-white/10' : 'bg-slate-50 border-slate-200'}`}>
-                <h5 className={`text-xs font-bold uppercase tracking-wider mb-2 flex items-center space-x-2 ${isDark ? 'text-slate-300' : 'text-slate-800'}`}>
-                  <FileCheck className="w-4 h-4 text-purple-500 dark:text-purple-400" />
-                  <span>Forensic Audit Findings</span>
-                </h5>
-                {safeTechnicalBreakdown.map((item, idx) => (
-                  <div key={idx} className={`text-xs flex items-start space-x-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                    <span className="text-purple-500 dark:text-purple-400 font-bold">•</span>
-                    <span>{item}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Report Export Button */}
-              <div className="flex items-center justify-end">
+              <div className="flex items-center justify-end mt-6">
                 <button
                   id="btn-export-video-report"
                   onClick={() =>
                     onOpenReport(selectedTitle || 'Video Analysis', 'video', analysis.verdict, analysis.deepfakeProbability, analysis)
                   }
-                  className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all flex items-center space-x-2 cursor-pointer ${
-                    isDark
-                      ? 'bg-white/10 hover:bg-white/20 border-white/20 text-white'
-                      : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-white'
+                  className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center space-x-2 cursor-pointer ${
+                    isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white' : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-white'
                   }`}
                 >
-                  <FileCheck className="w-4 h-4 text-purple-400" />
+                  <FileCheck className="w-4 h-4 text-indigo-400" />
                   <span>Generate Video Forensic Report</span>
                 </button>
               </div>
             </GlassCard>
-            );
-          })() : (
-            <GlassCard glowColor="none" className="h-full flex flex-col items-center justify-center text-center p-12">
-              <RefreshCw className={`w-12 h-12 mb-4 animate-spin ${isDark ? 'text-purple-400' : 'text-purple-600'}`} />
-              <h3 className={`text-lg font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Analyzing Video Stream...</h3>
-              <p className={`text-xs max-w-md mt-1 ${isDark ? 'text-slate-500' : 'text-slate-500'}`}>
-                Extracting frame keypoints, lip-sync tensors, and 3D head pose matrix...
+          ) : (
+            <GlassCard className="h-full flex flex-col items-center justify-center text-center p-12">
+              <Video className={`w-12 h-12 mb-3 ${isDark ? 'text-slate-600' : 'text-slate-300'}`} />
+              <h3 className={`text-base font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Ready for Video Inspection</h3>
+              <p className="text-xs text-slate-500 max-w-md mt-1">
+                Upload a video clip to sample keyframes across the timeline, inspect compression/grain shifts, and get plain-language explanations.
               </p>
             </GlassCard>
           )}
@@ -527,15 +440,20 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
   );
 };
 
-const FlagCard: React.FC<{ label: string; active: boolean; isDark?: boolean }> = ({ label, active, isDark = true }) => (
+const FlagCard: React.FC<{ label: string; active: boolean; value?: string; isDark: boolean }> = ({
+  label,
+  active,
+  value,
+  isDark
+}) => (
   <div
-    className={`p-3 rounded-xl border text-center transition-all ${
+    className={`p-3 rounded-xl border text-center ${
       active
-        ? 'bg-rose-500/20 border-rose-500/40 text-rose-500 dark:text-rose-300 shadow-[0_0_15px_rgba(244,63,94,0.2)]'
+        ? 'bg-rose-500/10 border-rose-500/35 text-rose-500 dark:text-rose-300'
         : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-300'
     }`}
   >
-    <div className={`text-[10px] uppercase font-bold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{label}</div>
-    <div className="text-xs font-extrabold mt-0.5">{active ? 'DETECTED' : 'NORMAL'}</div>
+    <div className={`text-[10px] uppercase font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{label}</div>
+    <div className="text-xs font-extrabold mt-0.5">{value ?? (active ? 'FLAGGED' : 'NORMAL')}</div>
   </div>
 );

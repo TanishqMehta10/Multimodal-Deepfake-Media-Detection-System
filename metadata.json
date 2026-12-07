@@ -1,6 +1,0 @@
-{
-  "name": "TruthLens AI - Multimodal Deepfake Detection System",
-  "description": "Production-ready multimodal deepfake detection platform analyzing images, videos, audio voice clips, and social media links (Instagram Reels, YouTube Shorts) with glassmorphism UI.",
-  "requestFramePermissions": ["camera", "microphone"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
