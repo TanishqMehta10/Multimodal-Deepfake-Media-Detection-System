@@ -130,13 +130,13 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className={`text-2xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-            <span className={`p-2 rounded-xl border ${isDark ? 'bg-sky-500/10 border-sky-500/30 text-sky-400' : 'bg-sky-50 border-sky-200 text-sky-600'}`}>
+          <h2 className={`text-2xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-[#101A3C]'}`}>
+            <span className={`p-2 rounded-xl border ${isDark ? 'bg-[#2563EB]/20 border-[#2563EB]/45 text-[#60A5FA]' : 'bg-[#2563EB]/10 border-[#2563EB]/30 text-[#2563EB]'}`}>
               <Scan className="w-5 h-5" />
             </span>
             <span>Image & Document Forensic Inspector</span>
           </h2>
-          <p className={`text-sm mt-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+          <p className={`text-sm mt-1 ${isDark ? 'text-slate-300/80' : 'text-slate-600'}`}>
             Detects AI generation, photo splicing, object removal, clone-stamping, and localized edits with ELA heatmaps & RAG explanations.
           </p>
         </div>
@@ -144,10 +144,10 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
         <button
           onClick={onOpenLiveCamera}
           className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center space-x-2 cursor-pointer self-start md:self-auto ${
-            isDark ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200' : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+            isDark ? 'bg-[#101A3C] hover:bg-[#192754] border-[#2563EB]/45 text-slate-100' : 'bg-white hover:bg-[#F4F7FC] border-[#C9D8F5] text-[#101A3C]'
           }`}
         >
-          <Camera className="w-4 h-4 text-sky-500" />
+          <Camera className="w-4 h-4 text-[#2563EB]" />
           <span>Capture Live Camera</span>
         </button>
       </div>
@@ -164,8 +164,8 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
         <div className="lg:col-span-5 space-y-5">
           <GlassCard>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                <Layers className="w-4 h-4 text-sky-500" />
+              <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-[#101A3C]'}`}>
+                <Layers className="w-4 h-4 text-[#06B6D4]" />
                 <span>Inspection Viewport</span>
               </h3>
 
@@ -176,10 +176,10 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
                   className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
                     showBoxes
                       ? isDark
-                        ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
-                        : 'bg-sky-50 text-sky-800 border-sky-300'
+                        ? 'bg-[#06B6D4]/15 text-[#22D3EE] border-[#06B6D4]/45'
+                        : 'bg-[#06B6D4]/10 text-[#0891B2] border-[#06B6D4]/35'
                       : isDark
-                      ? 'bg-slate-800 text-slate-400 border-slate-700'
+                      ? 'bg-[#0B122B] text-slate-400 border-[#223266]'
                       : 'bg-slate-100 text-slate-600 border-slate-300'
                   }`}
                 >
@@ -191,7 +191,7 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
 
             {/* Forensics Layer Switcher */}
             {analysis && (analysis.elaHeatmapBase64 || analysis.fftSpectrumBase64 || analysis.aiSaliencyBase64) && (
-              <div className={`grid grid-cols-4 gap-1 p-1 rounded-xl border mb-3 text-xs ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+              <div className={`grid grid-cols-4 gap-1 p-1 rounded-xl border mb-3 text-xs ${isDark ? 'bg-[#091029] border-[#223266]' : 'bg-[#EEF3FB] border-[#D8E2F3]'}`}>
                 {(
                   [
                     { id: 'original', label: 'Original', enabled: true },
@@ -206,12 +206,14 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
                     onClick={() => setViewMode(mode.id)}
                     className={`py-1.5 rounded-lg font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
                       viewMode === mode.id
-                        ? isDark
-                          ? 'bg-sky-600 text-white'
-                          : 'bg-white text-slate-900 shadow-xs'
+                        ? mode.id === 'saliency'
+                          ? 'bg-[#7C3AED] text-white'
+                          : mode.id === 'ela' || mode.id === 'fft'
+                          ? 'bg-[#06B6D4] text-[#081026] font-bold'
+                          : 'bg-[#2563EB] text-white'
                         : isDark
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'text-slate-300 hover:text-white'
+                        : 'text-slate-600 hover:text-[#101A3C]'
                     }`}
                   >
                     {mode.label}
@@ -221,14 +223,14 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
             )}
 
             {/* Image Display Container */}
-            <div className={`relative rounded-xl overflow-hidden border aspect-square flex items-center justify-center ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+            <div className={`relative rounded-xl overflow-hidden border aspect-square flex items-center justify-center ${isDark ? 'bg-[#080E23] border-[#223266]' : 'bg-[#F4F7FC] border-[#D8E2F3]'}`}>
               {displayedImage ? (
                 <div className="relative w-full h-full flex items-center justify-center">
                   <img src={displayedImage} alt="Forensic scan" className="w-full h-full object-contain" />
 
                   {isAnalyzing && (
-                    <div className="absolute inset-0 bg-slate-950/50 backdrop-blur-[1px] flex flex-col items-center justify-center text-white text-xs space-y-2 z-20">
-                      <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
+                    <div className="absolute inset-0 bg-[#080E23]/70 backdrop-blur-[2px] flex flex-col items-center justify-center text-white text-xs space-y-2 z-20">
+                      <RefreshCw className="w-6 h-6 animate-spin text-[#06B6D4]" />
                       <span className="font-semibold">Computing ELA, FFT & RAG Analysis...</span>
                     </div>
                   )}
@@ -302,10 +304,10 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className={`mt-4 p-4 border-2 border-dashed rounded-xl text-center cursor-pointer transition-colors ${
                 dragActive
-                  ? 'border-sky-400 bg-sky-500/10'
+                  ? 'border-[#2563EB] bg-[#2563EB]/10'
                   : isDark
-                  ? 'border-slate-700 hover:border-sky-500/60 bg-slate-950/40'
-                  : 'border-slate-300 hover:border-sky-500 bg-slate-50'
+                  ? 'border-[#2B3E7B] hover:border-[#2563EB] bg-[#091029]/60'
+                  : 'border-[#C9D8F5] hover:border-[#2563EB] bg-[#F8FAFF]'
               }`}
             >
               <input
@@ -316,9 +318,9 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
                 onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
               />
               <div className={`flex items-center justify-center space-x-2 text-xs font-medium ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                <Upload className="w-4 h-4 text-sky-500" />
+                <Upload className="w-4 h-4 text-[#2563EB]" />
                 <span>
-                  Drag & drop photo or <strong className="text-sky-500">Browse File</strong>
+                  Drag & drop photo or <strong className="text-[#2563EB] dark:text-[#60A5FA]">Browse File</strong>
                 </span>
               </div>
             </div>
@@ -327,7 +329,7 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
               id="btn-run-image-analysis"
               disabled={isAnalyzing || !selectedImageUrl}
               onClick={() => runDetection()}
-              className="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white transition-colors flex items-center justify-center space-x-2 cursor-pointer"
+              className="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-[#2563EB] hover:bg-[#1D4ED8] shadow-[0_8px_20px_-4px_rgba(37,99,235,0.45)] disabled:opacity-50 text-white transition-all flex items-center justify-center space-x-2 cursor-pointer"
             >
               {isAnalyzing ? (
                 <>
@@ -359,9 +361,9 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
               />
 
               {analysis.aiGeneratorSignature && (
-                <div className={`mb-5 p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${isDark ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-200' : 'bg-indigo-50 border-indigo-200 text-indigo-900'}`}>
+                <div className={`mb-5 p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${isDark ? 'bg-[#7C3AED]/15 border-[#7C3AED]/40 text-[#DDD6FE]' : 'bg-[#7C3AED]/10 border-[#7C3AED]/30 text-[#5B21B6]'}`}>
                   <span className="font-semibold flex items-center space-x-2">
-                    <Tag className="w-4 h-4 text-indigo-500" />
+                    <Tag className="w-4 h-4 text-[#7C3AED] dark:text-[#A78BFA]" />
                     <span>Detected Software / Signature:</span>
                   </span>
                   <span className="font-bold">{analysis.aiGeneratorSignature}</span>
@@ -398,10 +400,10 @@ export const ImageDetector: React.FC<ImageDetectorProps> = ({
                     onOpenReport(selectedTitle || 'Image Analysis', 'image', analysis.verdict, analysis.deepfakeProbability, analysis)
                   }
                   className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center space-x-2 cursor-pointer ${
-                    isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white' : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-white'
+                    isDark ? 'bg-[#2563EB] hover:bg-[#1D4ED8] border-[#3B82F6] text-white' : 'bg-[#101A3C] hover:bg-[#1B2B5E] border-[#101A3C] text-white'
                   }`}
                 >
-                  <FileCheck className="w-4 h-4 text-emerald-400" />
+                  <FileCheck className="w-4 h-4 text-[#06B6D4]" />
                   <span>Generate Forensic Report</span>
                 </button>
               </div>
@@ -425,18 +427,18 @@ const MetricBar: React.FC<{ label: string; value: number; isDark: boolean }> = (
   const clamped = Math.max(0, Math.min(100, value));
   const isHealthy = clamped >= 65;
   return (
-    <div className={`p-3 rounded-xl border space-y-1.5 ${isDark ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+    <div className={`p-3 rounded-xl border space-y-1.5 ${isDark ? 'bg-[#091029]/80 border-[#223266]' : 'bg-[#F8FAFF] border-[#DCE5F5]'}`}>
       <div className="flex justify-between items-center text-xs gap-2">
-        <span className={`font-medium truncate ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{label}</span>
-        <span className={`font-bold tabular-nums ${isHealthy ? 'text-emerald-500' : clamped >= 45 ? 'text-amber-500' : 'text-rose-500'}`}>
+        <span className={`font-medium truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{label}</span>
+        <span className={`font-bold tabular-nums ${isHealthy ? 'text-[#06B6D4]' : clamped >= 45 ? 'text-[#F97316]' : 'text-rose-500'}`}>
           {clamped}%
         </span>
       </div>
-      <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
+      <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-[#1A2857]' : 'bg-[#E2E8F0]'}`}>
         <div
           style={{ width: `${clamped}%` }}
           className={`h-full transition-all duration-300 ${
-            isHealthy ? 'bg-emerald-500' : clamped >= 45 ? 'bg-amber-500' : 'bg-rose-500'
+            isHealthy ? 'bg-[#06B6D4]' : clamped >= 45 ? 'bg-[#F97316]' : 'bg-rose-500'
           }`}
         />
       </div>

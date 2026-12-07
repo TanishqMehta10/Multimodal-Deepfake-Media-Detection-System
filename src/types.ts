@@ -42,10 +42,12 @@ export interface ImageAnalysis {
   plainSummary?: string;
   ragInsights?: RagInsight[];
   analysisMode?: string;
+  previewImageBase64?: string;
   elaHeatmapBase64?: string;
   fftSpectrumBase64?: string;
   aiSaliencyBase64?: string;
   dlMetrics?: {
+    dimaFakeProb?: number | null;
     vitFakeProb?: number | null;
     swinFakeProb?: number | null;
     dlScore?: number;
@@ -58,6 +60,13 @@ export interface ImageAnalysis {
     aiTags?: string[];
     editingTags?: string[];
   };
+}
+
+export interface VideoSnapshot {
+  frame: number;
+  timestamp: string;
+  anomalyScore: number;
+  imageBase64: string;
 }
 
 export interface VideoFramePoint {
@@ -84,6 +93,7 @@ export interface VideoAnalysis {
   framePoints: VideoFramePoint[];
   anomalyRegions?: AnomalyRegion[];
   flaggedKeyframeBase64?: string;
+  videoSnapshots?: VideoSnapshot[];
   flaggedTimestamp?: string;
   elaHeatmapBase64?: string;
   technicalBreakdown: string[];
@@ -105,6 +115,9 @@ export interface AudioAnalysis {
   verdict: Verdict;
   confidence: number;
   synthesizerType?: string | null;
+  durationSeconds?: number;
+  sampleRateHz?: number;
+  waveformPreviewBase64?: string;
   pitchJitter: number;
   spectralCutoffHz: number;
   phaseDiscontinuityScore: number;
@@ -139,6 +152,8 @@ export interface LinkAnalysis {
     compressionArtifacts: string;
   };
   anomalyRegions?: AnomalyRegion[];
+  previewImageBase64?: string | null;
+  aiSaliencyBase64?: string | null;
   elaHeatmapBase64?: string | null;
   simpleExplanation?: string[];
   plainSummary?: string;
@@ -156,6 +171,7 @@ export interface HealthStatus {
     dlEnabled: boolean;
     device: string;
     modelsLoaded: {
+      imageDima?: boolean;
       imageVit: boolean;
       imageSwin: boolean;
       audioWav2vec: boolean;

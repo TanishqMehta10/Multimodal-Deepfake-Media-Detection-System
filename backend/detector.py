@@ -161,6 +161,7 @@ class DeepfakeDetectorEngine:
         dl_res = predict_image_dl(pil_rgb, self.registry) if pil_rgb is not None else None
         if dl_res:
             dl_score = int(dl_res["dlScore"])
+            dima_p = dl_res.get("dimaFakeProb")
             vit_p = dl_res["vitFakeProb"]
             swin_p = dl_res["swinFakeProb"]
             consensus = dl_res["consensus"]
@@ -172,18 +173,19 @@ class DeepfakeDetectorEngine:
                 or bool(meta.get("aiTags"))
             )
 
-            # Calibrated anti-false-positive ensemble fusion
-            if consensus == "BOTH_REAL":
+            # Calibrated anti-false-positive 3-model ensemble fusion
+            if consensus in ("BOTH_REAL", "MAJORITY_REAL"):
                 fused_prob = int(round(0.35 * signal_prob + 0.65 * dl_score))
                 if not has_localized_tampering:
-                    fused_prob = min(fused_prob, 36) if signal_prob < 48 else fused_prob
-            elif consensus == "BOTH_FAKE":
+                    fused_prob = min(fused_prob, 34) if signal_prob < 48 else fused_prob
+            elif consensus in ("BOTH_FAKE", "MAJORITY_FAKE"):
                 fused_prob = int(round(max(0.75 * dl_score + 0.25 * signal_prob, dl_score * 0.92)))
             else:
-                # Split or single-model: dampen mild single-model noise when the other model + signals are clean
-                max_p = max(p for p in (vit_p, swin_p) if p is not None)
-                min_p = min(p for p in (vit_p, swin_p) if p is not None)
-                if max_p >= 0.85:
+                # Split or single-model: dampen mild single-model noise when signals are clean
+                probs_present = [p for p in (dima_p, swin_p, vit_p) if p is not None]
+                max_p = max(probs_present) if probs_present else 0.0
+                min_p = min(probs_present) if probs_present else 0.0
+                if max_p >= 0.88 and signal_prob >= 40:
                     fused_prob = int(round(0.70 * dl_score + 0.30 * signal_prob))
                 elif min_p <= 0.15 and max_p < 0.72 and signal_prob < 35 and not has_localized_tampering:
                     fused_prob = int(round(0.40 * signal_prob + 0.60 * (dl_score * 0.65)))
@@ -197,7 +199,7 @@ class DeepfakeDetectorEngine:
 
             signal_res["deepfakeProbability"] = max(2, min(99, fused_prob))
             signal_res["verdict"] = _recompute_verdict(signal_res["deepfakeProbability"])
-            signal_res["confidence"] = round(min(98.5, max(signal_res["confidence"], 82.0 if consensus != "SPLIT" else 74.0)), 1)
+            signal_res["confidence"] = round(min(98.5, max(signal_res["confidence"], 84.0 if consensus != "SPLIT" else 74.0)), 1)
 
             if dl_res.get("aiSaliencyBase64"):
                 signal_res["aiSaliencyBase64"] = dl_res["aiSaliencyBase64"]
@@ -210,6 +212,8 @@ class DeepfakeDetectorEngine:
                     if not signal_res.get("aiGeneratorSignature"):
                         if swin_p is not None and swin_p >= 0.65:
                             signal_res["aiGeneratorSignature"] = "Diffusion / Generative AI (Swin Classifier)"
+                        elif dima_p is not None and dima_p >= 0.65:
+                            signal_res["aiGeneratorSignature"] = "Deepfake / Synthetic Manipulation (dima806 ViT)"
                         elif vit_p is not None and vit_p >= 0.65:
                             signal_res["aiGeneratorSignature"] = "Deepfake / Synthetic Manipulation (ViT Classifier)"
                     if signal_prob < 40:
@@ -220,14 +224,15 @@ class DeepfakeDetectorEngine:
                 signal_res["primaryArtifact"] = "Verified authentic by Vision Transformers and physical sensor signal checks"
 
             signal_res["dlMetrics"] = {
+                "dimaFakeProb": dima_p,
                 "vitFakeProb": vit_p,
                 "swinFakeProb": swin_p,
                 "dlScore": dl_score,
                 "consensus": consensus,
             }
             signal_res["technicalBreakdown"].append(
-                f"PyTorch Vision Ensemble — DeepFake ViT: {round((vit_p or 0) * 100, 1)}% fake, "
-                f"SDXL Swin: {round((swin_p or 0) * 100, 1)}% artificial (consensus: {consensus})."
+                f"PyTorch 3-Model Vision Ensemble — dima806 ViT: {round((dima_p or 0) * 100, 1)}% fake, "
+                f"SDXL Swin: {round((swin_p or 0) * 100, 1)}% artificial, DeepFake ViT: {round((vit_p or 0) * 100, 1)}% fake (consensus: {consensus})."
             )
 
         query_text = f"{signal_res['primaryArtifact']} {' '.join(r.get('label', '') for r in signal_res.get('anomalyRegions', []))}"
@@ -295,7 +300,7 @@ class DeepfakeDetectorEngine:
             )
 
         signal_res["ragInsights"] = rag_docs
-        mode_parts = ["PyTorch ViT+Swin" if dl_res else None, "Signal Forensics (ELA/FFT/SRM/ORB)", "Forensic RAG", "Gemini Vision" if llm_used else None]
+        mode_parts = ["PyTorch 3-Model Vision Ensemble" if dl_res else None, "Signal Forensics (ELA/FFT/SRM/ORB)", "Forensic RAG", "Gemini Vision" if llm_used else None]
         signal_res["analysisMode"] = " + ".join(p for p in mode_parts if p)
         return signal_res
 
@@ -317,23 +322,31 @@ class DeepfakeDetectorEngine:
                 if idx < len(interp_scores):
                     fp["anomalyScore"] = int(round(0.45 * fp["anomalyScore"] + 0.55 * interp_scores[idx]))
 
+            score_by_frame = {fp["frame"]: fp["anomalyScore"] for fp in signal_res.get("framePoints", [])}
+            for snap in signal_res.get("videoSnapshots", []):
+                if snap.get("frame") in score_by_frame:
+                    snap["anomalyScore"] = score_by_frame[snap["frame"]]
+
             mean_p = dl_res["meanFakeProb"]
             p90_p = dl_res["p90FakeProb"]
-            if mean_p < 0.40 and p90_p < 0.60 and signal_prob < 42:
-                fused_prob = min(38, int(round(0.40 * signal_prob + 0.60 * dl_score)))
+            majority_fake = int(dl_res.get("majorityFakeFrames", 0))
+            if majority_fake == 0 and mean_p < 0.38 and signal_prob < 48:
+                fused_prob = min(34, int(round(0.35 * signal_prob + 0.65 * dl_score)))
             else:
                 fused_prob = int(round(0.40 * signal_prob + 0.60 * dl_score))
 
             signal_res["deepfakeProbability"] = max(2, min(99, fused_prob))
             signal_res["verdict"] = _recompute_verdict(signal_res["deepfakeProbability"])
-            signal_res["faceSwapDetected"] = bool(signal_res["faceSwapDetected"] or p90_p >= 0.72)
+            signal_res["faceSwapDetected"] = bool(signal_res["faceSwapDetected"] or majority_fake >= 2 or p90_p >= 0.80)
             signal_res["confidence"] = round(min(98.0, max(signal_res["confidence"], 84.0)), 1)
 
             if signal_res["verdict"] != "AUTHENTIC" and dl_score >= 58:
                 tags.append("DL_ENSEMBLE_FAKE")
+            elif signal_res["verdict"] == "AUTHENTIC" and "VIDEO_AUTHENTIC_FLOW" not in tags:
+                tags.append("VIDEO_AUTHENTIC_FLOW")
 
             signal_res["technicalBreakdown"].append(
-                f"PyTorch Batched Keyframe DL ({dl_res['framesEvaluated']} frames): "
+                f"PyTorch Batched 3-Model Keyframe DL ({dl_res['framesEvaluated']} frames, majorityFake={majority_fake}): "
                 f"mean={round(mean_p * 100, 1)}%, p90={round(p90_p * 100, 1)}%, temporal DL jitter={dl_res['dlTemporalJitter']:.3f}."
             )
 
@@ -392,7 +405,7 @@ class DeepfakeDetectorEngine:
             )
 
         signal_res["ragInsights"] = rag_docs
-        mode_parts = ["PyTorch Batched ViT+Swin" if dl_res else None, "Temporal Signals", "Forensic RAG", "Gemini Vision" if llm_used else None]
+        mode_parts = ["PyTorch Batched 3-Model Vision" if dl_res else None, "Temporal Signals", "Forensic RAG", "Gemini Vision" if llm_used else None]
         signal_res["analysisMode"] = " + ".join(p for p in mode_parts if p)
         return signal_res
 
@@ -508,6 +521,8 @@ class DeepfakeDetectorEngine:
                 signal_res["imageComponentScore"] = full_thumb["deepfakeProbability"]
                 signal_res["verdict"] = full_thumb["verdict"]
                 signal_res["anomalyRegions"] = full_thumb.get("anomalyRegions", [])
+                signal_res["previewImageBase64"] = full_thumb.get("previewImageBase64")
+                signal_res["aiSaliencyBase64"] = full_thumb.get("aiSaliencyBase64")
                 signal_res["elaHeatmapBase64"] = full_thumb.get("elaHeatmapBase64")
                 signal_res["plainSummary"] = full_thumb.get("plainSummary")
                 signal_res["simpleExplanation"] = full_thumb.get("simpleExplanation")

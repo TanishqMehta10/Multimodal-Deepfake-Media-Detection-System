@@ -9,7 +9,7 @@ It identifies whether media is authentic, edited/tampered, or AI-generated, high
 ## Core Architecture
 
 - **Pre-trained PyTorch Deep Learning (`backend/models/`):**
-  - **Image & Video:** Multi-crop (`full + center 68%`) Dual Vision Transformer ensemble combining `prithivMLmods/Deep-Fake-Detector-v2-Model` (`ViTForImageClassification` with CLS Attention Rollout saliency maps) and `Organika/sdxl-detector` (`SwinForImageClassification`) with anti-false-positive consensus calibration.
+  - **Image & Video:** Multi-crop (`full + center 68%/78%`) **3-Model Vision Transformer Ensemble** combining `dima806/deepfake_vs_real_image_detection` (`ViT-Base`), `Organika/sdxl-detector` (`SwinForImageClassification`), and `prithivMLmods/Deep-Fake-Detector-v2-Model` (`ViTForImageClassification` with CLS Attention Rollout saliency maps), using 2-of-3 majority voting + brightness-normalized temporal signal calibration to prevent indoor webcam false positives.
   - **Voice Audio:** `MelodyMachine/Deepfake-audio-detection-V2` (`Wav2Vec2ForSequenceClassification`) running sliding-window inference at 16 kHz mono.
 - **Signal Forensics (`backend/forensics/`):**
   - **Image:** JPEG Error Level Analysis (ELA Q=90), edge-masked SRM high-pass noise residual mapping, ORB copy-move clone detection, 2D FFT spectrum (with JPEG 8x8 DCT masking), Bayer RGB correlation, and EXIF/PNG provenance inspection.
@@ -19,7 +19,10 @@ It identifies whether media is authentic, edited/tampered, or AI-generated, high
 - **Live Capture & Reporting (`src/components/`):**
   - **HD Live Camera:** Captures 720p JPEG snapshots or records live `video/webm` clips (`MediaRecorder`) directly into the Image/Video inspectors.
   - **Live Mic:** Records uncompressed 16-bit mono PCM WAV in the browser.
-  - **Certified Reports:** Generates deterministic server-certified SHA-256 certificates via `POST /api/export-report`.
+- **Evidence-Backed Archive & Certified Reports (`src/components/`):**
+  - **History & Proof Persistence:** Every saved scan retains modality proof in local history (analyzed image preview, 3–5 chronological video snapshots, public link URL + thumbnail, and audio waveform proof + STFT bins).
+  - **Certified Reports:** Generates deterministic server-certified SHA-256 certificates (`POST /api/export-report`), printable PDF views, and evidence-embedded JSON exports via `ForensicReportModal`.
+  - **Midnight Navy AI UI Theme:** Full Dark & Light mode support built with Midnight Navy (`#101A3C`), Electric Blue (`#2563EB`), Violet (`#7C3AED`), Cyan (`#06B6D4`), Teal (`#0D9488`), and Orange (`#F97316`) semantic module tokens.
 - **Forensic RAG (`backend/rag.py` + `backend/data/forensic_kb.json`):** Hybrid TF-IDF + signal-tag retrieval grounding explanations in 20 curated digital-forensic patterns.
 
 ---

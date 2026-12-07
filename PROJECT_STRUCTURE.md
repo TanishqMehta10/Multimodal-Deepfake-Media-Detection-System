@@ -54,17 +54,16 @@ Multimodal-Deepfake-Media-Detection-System-main/
     └── components/
         ├── AudioDetector.tsx         # Audio upload/live WAV scan + STFT chart + RAG panel
         ├── ErrorBoundary.tsx         # React runtime error boundary
-        ├── FastApiDocViewer.tsx      # In-app REST API & curl reference modal
         ├── ForensicExplainPanel.tsx  # Plain-language summary, region list & RAG cards
         ├── ForensicReportModal.tsx   # Server-certified (/api/export-report) printable & JSON certificate
         ├── GlassCard.tsx             # Surface card wrapper
-        ├── Header.tsx                # Navigation bar, live /api/health DL+RAG badge, theme toggle
+        ├── Header.tsx                # Navigation bar & Light/Dark theme toggle
         ├── HistoryLog.tsx            # Searchable/filterable forensic scan archive
         ├── ImageDetector.tsx         # Image inspector (Original / ELA / 2D FFT / AI Focus) + boxes
         ├── LinkDetector.tsx          # Public URL inspector with thumbnail & ELA toggle
         ├── LiveCameraModal.tsx       # HD 720p webcam modal supporting Photo Snapshot & Live Video Recording
         ├── LiveMicModal.tsx          # Microphone recorder encoding 16-bit PCM WAV in browser
-        ├── OverviewDashboard.tsx     # Workstation landing page & live DL/RAG readiness panel
+        ├── OverviewDashboard.tsx     # Workstation landing page & quick actions
         ├── VerdictBanner.tsx         # Shared 4-tier verdict banner
         └── VideoDetector.tsx         # Video player, Live Camera trigger, keyframe ELA, timeline & RAG panel
 ```

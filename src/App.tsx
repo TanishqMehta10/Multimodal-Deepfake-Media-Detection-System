@@ -6,8 +6,7 @@ import {
   ImageAnalysis,
   VideoAnalysis,
   AudioAnalysis,
-  LinkAnalysis,
-  HealthStatus
+  LinkAnalysis
 } from './types';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { Header } from './components/Header';
@@ -17,7 +16,6 @@ import { VideoDetector } from './components/VideoDetector';
 import { AudioDetector } from './components/AudioDetector';
 import { LinkDetector } from './components/LinkDetector';
 import { HistoryLog } from './components/HistoryLog';
-import { FastApiDocViewer } from './components/FastApiDocViewer';
 import { LiveCameraModal } from './components/LiveCameraModal';
 import { LiveMicModal } from './components/LiveMicModal';
 import { ForensicReportModal } from './components/ForensicReportModal';
@@ -60,14 +58,44 @@ async function postMediaForAnalysis<T>(
   return json.data as T;
 }
 
-function stripHeavyFields(details: any): any {
+function compactDetailsForStorage(details: any, trimSecondary = false): any {
   if (!details || typeof details !== 'object') return details;
   const copy = { ...details };
-  delete copy.elaHeatmapBase64;
+  // Drop large secondary spectrogram overlay from persisted archive; keep primary evidence proof
   delete copy.fftSpectrumBase64;
-  delete copy.aiSaliencyBase64;
-  delete copy.flaggedKeyframeBase64;
+  if (Array.isArray(copy.videoSnapshots) && copy.videoSnapshots.length > 0) {
+    // Keep 3-5 snapshots as proof; avoid duplicating flaggedKeyframeBase64 when snapshots exist
+    delete copy.flaggedKeyframeBase64;
+    if (trimSecondary) {
+      copy.videoSnapshots = copy.videoSnapshots.slice(0, 3);
+    }
+  }
+  if (trimSecondary) {
+    delete copy.elaHeatmapBase64;
+    delete copy.aiSaliencyBase64;
+  }
   return copy;
+}
+
+function persistRecordsSafely(records: DetectionRecord[]): void {
+  const candidates = [25, 18, 12, 6];
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(records.slice(0, 25)));
+    return;
+  } catch {
+    // Retry by trimming secondary heatmaps only on older archived entries while preserving proof
+    for (const limit of candidates) {
+      try {
+        const compacted = records.slice(0, limit).map((rec, idx) =>
+          idx === 0 ? rec : { ...rec, details: compactDetailsForStorage(rec.details, true) }
+        );
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(compacted));
+        return;
+      } catch {
+        // Continue trying smaller window
+      }
+    }
+  }
 }
 
 function MainAppContent() {
@@ -75,7 +103,6 @@ function MainAppContent() {
   const isDark = theme === 'dark';
 
   const [activeTab, setActiveTab] = useState<'overview' | MediaCategory | 'history'>('overview');
-  const [health, setHealth] = useState<HealthStatus | null>(null);
   const [records, setRecords] = useState<DetectionRecord[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -108,7 +135,6 @@ function MainAppContent() {
   } | null>(null);
 
   // Modals
-  const [isFastApiModalOpen, setIsFastApiModalOpen] = useState<boolean>(false);
   const [isLiveCameraModalOpen, setIsLiveCameraModalOpen] = useState<boolean>(false);
   const [liveCameraMode, setLiveCameraMode] = useState<'photo' | 'video'>('photo');
   const [isLiveMicModalOpen, setIsLiveMicModalOpen] = useState<boolean>(false);
@@ -122,30 +148,7 @@ function MainAppContent() {
   } | null>(null);
 
   useEffect(() => {
-    const fetchHealth = async () => {
-      try {
-        const res = await fetch('/api/health');
-        if (res.ok) {
-          const data = (await res.json()) as HealthStatus;
-          setHealth(data);
-        } else {
-          setHealth(null);
-        }
-      } catch {
-        setHealth(null);
-      }
-    };
-    fetchHealth();
-    const interval = setInterval(fetchHealth, 25000);
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(records.slice(0, 30)));
-    } catch {
-      // Ignore storage quota errors cleanly
-    }
+    persistRecordsSafely(records);
   }, [records]);
 
   const handleAnalyzeImage = (input: { file?: File; base64?: string; filename?: string }) =>
@@ -185,7 +188,7 @@ function MainAppContent() {
       verdict,
       probability,
       summary: `${verdict} (${probability}%)`,
-      details: stripHeavyFields(details)
+      details: compactDetailsForStorage(details, false)
     };
     setRecords((prev) => [newRecord, ...prev]);
   };
@@ -204,16 +207,14 @@ function MainAppContent() {
   return (
     <div
       className={`min-h-screen font-sans transition-colors duration-200 ${
-        isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
+        isDark ? 'tl-canvas-dark text-slate-100' : 'tl-canvas-light text-[#101A3C]'
       }`}
     >
       <div className="flex flex-col min-h-screen">
         <Header
           activeTab={activeTab}
           setActiveTab={(tab) => setActiveTab(tab)}
-          onOpenFastApiModal={() => setIsFastApiModalOpen(true)}
           historyCount={records.length}
-          health={health}
         />
 
         <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -221,13 +222,11 @@ function MainAppContent() {
             {activeTab === 'overview' && (
               <OverviewDashboard
                 onNavigate={(tab) => setActiveTab(tab)}
-                onOpenFastApiModal={() => setIsFastApiModalOpen(true)}
                 onOpenLiveCamera={() => {
                   setLiveCameraMode('photo');
                   setIsLiveCameraModalOpen(true);
                 }}
                 onOpenLiveMic={() => setIsLiveMicModalOpen(true)}
-                health={health}
               />
             )}
 
@@ -288,14 +287,18 @@ function MainAppContent() {
           </ErrorBoundary>
         </main>
 
-        <footer className={`border-t py-5 text-center text-xs ${isDark ? 'border-slate-800 text-slate-500 bg-slate-950' : 'border-slate-200 text-slate-500 bg-white'}`}>
+        <footer
+          className={`border-t py-5 text-center text-xs ${
+            isDark
+              ? 'border-[#1E2C59] text-slate-400 bg-[#0B122B]/90'
+              : 'border-[#DCE5F5] text-slate-500 bg-white/90'
+          }`}
+        >
           <div className="max-w-7xl mx-auto px-4">
-            TruthLens AI v2.1 — Digital Media Forensics & Retrieval-Augmented Explainability
+            TruthLens AI v3.0 — Midnight Navy Forensic Intelligence & Retrieval-Augmented Explainability
           </div>
         </footer>
       </div>
-
-      <FastApiDocViewer isOpen={isFastApiModalOpen} onClose={() => setIsFastApiModalOpen(false)} />
 
       <LiveCameraModal
         isOpen={isLiveCameraModalOpen}

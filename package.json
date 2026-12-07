@@ -8,7 +8,7 @@
     "dev:frontend": "vite",
     "dev:backend": "python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload",
     "build": "vite build",
-    "start": "python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000",
+    "start": "python -c \"import os, uvicorn; os.environ['APP_ENV']='production'; uvicorn.run('backend.main:app', host='0.0.0.0', port=8000)\"",
     "test:backend": "python -m pytest backend/tests -v",
     "lint": "tsc --noEmit"
   },

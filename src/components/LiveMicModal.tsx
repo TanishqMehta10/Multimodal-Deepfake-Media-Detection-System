@@ -153,25 +153,25 @@ export const LiveMicModal: React.FC<LiveMicModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-      <div className="relative w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-6 shadow-2xl text-center">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#060B1D]/85 backdrop-blur-md">
+      <div className="relative w-full max-w-md bg-[#101A3C] border border-[#0D9488]/45 rounded-2xl p-6 shadow-2xl text-center">
+        <div className="flex items-center justify-between pb-4 border-b border-[#24356B] mb-5">
           <div className="flex items-center space-x-2">
-            <Radio className="w-5 h-5 text-emerald-400" />
+            <Radio className="w-5 h-5 text-[#0D9488]" />
             <h3 className="text-base font-bold text-white">Live Microphone Voice Scan</h3>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white cursor-pointer"
+            className="p-1.5 rounded-lg bg-[#0B122B] hover:bg-[#192754] text-slate-300 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-7 rounded-xl bg-slate-950 border border-slate-800 mb-5 flex flex-col items-center justify-center space-y-4">
+        <div className="p-7 rounded-xl bg-[#091029] border border-[#24356B] mb-5 flex flex-col items-center justify-center space-y-4">
           <div
             className={`w-16 h-16 rounded-full flex items-center justify-center border ${
-              isRecording ? 'bg-rose-500/20 border-rose-500 text-rose-400' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+              isRecording ? 'bg-rose-500/20 border-rose-500 text-rose-400' : 'bg-[#0D9488]/15 border-[#0D9488]/45 text-[#5EEAD4]'
             }`}
           >
             <Mic className="w-7 h-7" />
@@ -179,7 +179,7 @@ export const LiveMicModal: React.FC<LiveMicModalProps> = ({
 
           <div>
             <div className="text-2xl font-black text-white font-mono tabular-nums">{formatDuration(recordTime)}</div>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-slate-300 mt-1">
               {isRecording ? 'Recording uncompressed 16-bit WAV...' : 'Press Start to record 5–10 seconds of speech'}
             </p>
           </div>
@@ -192,7 +192,7 @@ export const LiveMicModal: React.FC<LiveMicModalProps> = ({
             <button
               id="btn-start-recording"
               onClick={startRecording}
-              className="px-6 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 text-white flex items-center space-x-2 cursor-pointer"
+              className="px-6 py-2.5 rounded-xl font-bold text-xs bg-[#0D9488] hover:bg-[#0F766E] text-white flex items-center space-x-2 cursor-pointer"
             >
               <Radio className="w-4 h-4" />
               <span>Start Recording</span>

@@ -44,6 +44,9 @@ class Settings:
     deepfake_vit_model_id: str = field(
         default_factory=lambda: os.getenv("DEEPFAKE_VIT_MODEL_ID", "prithivMLmods/Deep-Fake-Detector-v2-Model").strip()
     )
+    dima_deepfake_model_id: str = field(
+        default_factory=lambda: os.getenv("DIMA_DEEPFAKE_MODEL_ID", "dima806/deepfake_vs_real_image_detection").strip()
+    )
     ai_image_swin_model_id: str = field(
         default_factory=lambda: os.getenv("AI_IMAGE_SWIN_MODEL_ID", "Organika/sdxl-detector").strip()
     )

@@ -56,13 +56,13 @@ EDITING_METADATA_KEYWORDS = (
 )
 
 
-def encode_preview_b64(bgr_img: np.ndarray, max_dim: int = 480) -> str:
+def encode_preview_b64(bgr_img: np.ndarray, max_dim: int = 480, quality: int = 82) -> str:
     """Encodes a BGR numpy image to a compact base64 JPEG data URL."""
     h, w = bgr_img.shape[:2]
     if max(h, w) > max_dim:
         scale = max_dim / float(max(h, w))
         bgr_img = cv2.resize(bgr_img, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".jpg", bgr_img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+    ok, buf = cv2.imencode(".jpg", bgr_img, [cv2.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
         return ""
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
@@ -425,6 +425,7 @@ def analyze_image_signals(file_bytes: bytes, filename: str = "image.png") -> Dic
     clone_count, clone_region = _detect_copy_move(gray)
 
     ela_b64 = encode_preview_b64(ela_vis_bgr, max_dim=480)
+    preview_b64 = encode_preview_b64(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), max_dim=420, quality=72)
 
     anomaly_regions: List[Dict[str, Any]] = []
     if clone_region:
@@ -524,6 +525,7 @@ def analyze_image_signals(file_bytes: bytes, filename: str = "image.png") -> Dic
         "aiGeneratorSignature": ai_sig,
         "anomalyRegions": anomaly_regions,
         "technicalBreakdown": technical_breakdown,
+        "previewImageBase64": preview_b64,
         "elaHeatmapBase64": ela_b64,
         "fftSpectrumBase64": fft_b64,
         "metadataFindings": metadata,

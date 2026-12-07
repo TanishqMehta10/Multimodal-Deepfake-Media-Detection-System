@@ -22,6 +22,7 @@ def test_health_endpoint():
     assert body["status"] == "online"
     assert body["ragKbCount"] >= 18
     assert body["dlStatus"]["dlEnabled"] is True
+    assert "imageDima" in body["dlStatus"]["modelsLoaded"]
     assert "image" in body["supportedFeatures"]
 
 
@@ -60,6 +61,7 @@ def test_image_tampering_localization():
     assert data["verdict"] in {"DEEPFAKE", "SUSPICIOUS"}
     assert data["deepfakeProbability"] >= 40
     assert len(data["anomalyRegions"]) >= 1
+    assert data["previewImageBase64"].startswith("data:image/jpeg;base64,")
     assert data["elaHeatmapBase64"].startswith("data:image/jpeg;base64,")
     assert data["fftSpectrumBase64"].startswith("data:image/jpeg;base64,")
     assert data["aiSaliencyBase64"].startswith("data:image/jpeg;base64,")
@@ -138,6 +140,9 @@ def test_audio_stft_and_wav2vec_forensics():
     data = resp.json()["data"]
     assert len(data["frequencyBins"]) == 5
     assert data["spectralCutoffHz"] > 0
+    assert data["durationSeconds"] > 0
+    assert data["sampleRateHz"] == 22050
+    assert data["waveformPreviewBase64"].startswith("data:image/jpeg;base64,")
     assert "dlMetrics" in data
     assert len(data["ragInsights"]) >= 1
     assert len(data["plainSummary"]) > 15
@@ -168,9 +173,67 @@ def test_video_batched_dl_and_keyframe_forensics():
         data = resp.json()["data"]
         assert len(data["framePoints"]) >= 5
         assert data["flaggedKeyframeBase64"].startswith("data:image/jpeg;base64,")
+        assert 3 <= len(data["videoSnapshots"]) <= 5
+        assert all(
+            s["imageBase64"].startswith("data:image/jpeg;base64,") and "timestamp" in s and "anomalyScore" in s
+            for s in data["videoSnapshots"]
+        )
         assert "PyTorch" in data["analysisMode"]
         assert len(data["ragInsights"]) >= 1
         assert len(data["plainSummary"]) > 15
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
+def test_webcam_lowlight_video_not_false_positive():
+    """Verify backlit indoor video signals + 3-model majority voting prevent false splice/disparity/ViT positives."""
+    from backend.forensics.video_signals import analyze_video_signals
+    from backend.models.image_dl import fuse_three_vision_probs
+
+    fd, tmp_path = tempfile.mkstemp(suffix=".avi")
+    os.close(fd)
+    try:
+        fourcc = cv2.VideoWriter_fourcc(*"MJPG")
+        writer = cv2.VideoWriter(tmp_path, fourcc, 15.0, (640, 480))
+        rng = np.random.default_rng(2026)
+
+        # Static backlit room backdrop (dim room + bright right window + natural camera grain)
+        bg = np.full((480, 640, 3), [42, 46, 52], dtype=np.float32)
+        bg[:, 510:, :] = [215, 225, 230]
+        for y in range(480):
+            bg[y, :510, :] += (y / 480.0) * 18.0
+
+        for i in range(16):
+            frame = bg.copy()
+            dx = int(round(4.0 * np.sin(i * 0.45)))
+            dy = int(round(3.0 * np.cos(i * 0.35)))
+            cv2.ellipse(frame, (315 + dx, 415 + dy), (155, 110), 0, 0, 360, (70, 74, 78), -1)
+            cv2.ellipse(frame, (315 + dx, 235 + dy), (74, 96), 0, 0, 360, (112, 132, 168), -1)
+            frame = cv2.GaussianBlur(frame, (3, 3), 0.7) + rng.normal(0, 1.4, frame.shape)
+            writer.write(np.clip(frame, 0, 255).astype(np.uint8))
+        writer.release()
+
+        with open(tmp_path, "rb") as f:
+            video_bytes = f.read()
+
+        signal_res = analyze_video_signals(video_bytes, "live_camera_webcam.avi")
+        assert signal_res["verdict"] == "AUTHENTIC", (
+            f"Backlit signal false positive: {signal_res['verdict']} ({signal_res['deepfakeProbability']}%)"
+        )
+        assert signal_res["temporalConsistencyScore"] >= 75.0
+        assert signal_res["faceSwapDetected"] is False
+        assert signal_res["lipSyncMismatch"] is False
+
+        # Verify 2-of-3 consensus suppresses single biased model (e.g. dima=0.001, swin=0.02, vit=0.85)
+        fused_prob, consensus = fuse_three_vision_probs([0.001, 0.02, 0.85])
+        assert consensus == "MAJORITY_REAL"
+        assert fused_prob < 0.05
+
+        # Verify 2-of-3 consensus still flags real deepfakes cleanly (dima=0.91, swin=0.78, vit=0.12)
+        fake_prob, fake_consensus = fuse_three_vision_probs([0.91, 0.78, 0.12])
+        assert fake_consensus == "MAJORITY_FAKE"
+        assert fake_prob >= 0.75
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)

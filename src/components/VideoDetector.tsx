@@ -140,13 +140,13 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className={`text-2xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-            <span className={`p-2 rounded-xl border ${isDark ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-400' : 'bg-indigo-50 border-indigo-200 text-indigo-600'}`}>
+          <h2 className={`text-2xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-[#101A3C]'}`}>
+            <span className={`p-2 rounded-xl border ${isDark ? 'bg-[#7C3AED]/20 border-[#7C3AED]/45 text-[#C4B5FD]' : 'bg-[#7C3AED]/10 border-[#7C3AED]/30 text-[#7C3AED]'}`}>
               <Video className="w-5 h-5" />
             </span>
             <span>Video Temporal & Keyframe Forensics</span>
           </h2>
-          <p className={`text-sm mt-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+          <p className={`text-sm mt-1 ${isDark ? 'text-slate-300/80' : 'text-slate-600'}`}>
             Samples keyframes across the full video timeline to detect temporal flicker, spliced cuts, face-swap grain disparities, and ELA anomalies.
           </p>
         </div>
@@ -154,10 +154,10 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
         <button
           onClick={onOpenLiveVideoCamera}
           className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center space-x-2 cursor-pointer self-start md:self-auto ${
-            isDark ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200' : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+            isDark ? 'bg-[#101A3C] hover:bg-[#192754] border-[#7C3AED]/45 text-slate-100' : 'bg-white hover:bg-[#FAF8FF] border-[#DDD6FE] text-[#101A3C]'
           }`}
         >
-          <Camera className="w-4 h-4 text-indigo-500" />
+          <Camera className="w-4 h-4 text-[#7C3AED]" />
           <span>Record Live Camera</span>
         </button>
       </div>
@@ -174,8 +174,8 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
         <div className="lg:col-span-5 space-y-5">
           <GlassCard>
             <div className="flex items-center justify-between mb-3">
-              <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                <Layers className="w-4 h-4 text-indigo-500" />
+              <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-[#101A3C]'}`}>
+                <Layers className="w-4 h-4 text-[#7C3AED]" />
                 <span>Video Stream Viewport</span>
               </h3>
               {selectedTitle && (
@@ -185,7 +185,7 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
               )}
             </div>
 
-            <div className={`relative rounded-xl overflow-hidden border aspect-video flex items-center justify-center group ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+            <div className={`relative rounded-xl overflow-hidden border aspect-video flex items-center justify-center group ${isDark ? 'bg-[#080E23] border-[#223266]' : 'bg-[#F4F7FC] border-[#D8E2F3]'}`}>
               {selectedVideoUrl ? (
                 <>
                   <video
@@ -197,8 +197,8 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
                     loop
                   />
                   {isAnalyzing && (
-                    <div className="absolute inset-0 bg-slate-950/60 flex flex-col items-center justify-center text-white text-xs space-y-2 z-20">
-                      <RefreshCw className="w-6 h-6 animate-spin text-indigo-400" />
+                    <div className="absolute inset-0 bg-[#080E23]/70 flex flex-col items-center justify-center text-white text-xs space-y-2 z-20">
+                      <RefreshCw className="w-6 h-6 animate-spin text-[#7C3AED]" />
                       <span className="font-semibold">Sampling Keyframes & Analyzing Motion...</span>
                     </div>
                   )}
@@ -206,7 +206,7 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
                     onClick={togglePlay}
                     className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/10 transition-colors cursor-pointer"
                   >
-                    <div className="p-3.5 rounded-full bg-slate-900/80 hover:bg-indigo-600 text-white transition-colors">
+                    <div className="p-3.5 rounded-full bg-[#101A3C]/85 hover:bg-[#7C3AED] text-white transition-colors">
                       {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
                     </div>
                   </button>
@@ -230,10 +230,10 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className={`mt-4 p-4 border-2 border-dashed rounded-xl text-center cursor-pointer transition-colors ${
                 dragActive
-                  ? 'border-indigo-500 bg-indigo-500/10'
+                  ? 'border-[#7C3AED] bg-[#7C3AED]/10'
                   : isDark
-                  ? 'border-slate-700 hover:border-indigo-400 bg-slate-950/40 text-slate-300'
-                  : 'border-slate-300 hover:border-indigo-500 bg-slate-50 text-slate-700'
+                  ? 'border-[#2B3E7B] hover:border-[#7C3AED] bg-[#091029]/60 text-slate-300'
+                  : 'border-[#DDD6FE] hover:border-[#7C3AED] bg-[#FAF8FF] text-slate-700'
               }`}
             >
               <input
@@ -244,7 +244,7 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
                 onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
               />
               <div className="flex flex-col items-center justify-center space-y-1">
-                <Upload className="w-4 h-4 text-indigo-500" />
+                <Upload className="w-4 h-4 text-[#7C3AED]" />
                 <span className="text-xs font-semibold">Click or drag & drop video file</span>
                 <span className="text-[10px] text-slate-500">MP4, WebM, MOV, AVI supported</span>
               </div>
@@ -254,7 +254,7 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
               id="btn-run-video-analysis"
               disabled={isAnalyzing || !selectedFile}
               onClick={() => runDetection()}
-              className="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition-colors flex items-center justify-center space-x-2 cursor-pointer"
+              className="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-[#7C3AED] hover:bg-[#6D28D9] shadow-[0_8px_20px_-4px_rgba(124,58,237,0.45)] disabled:opacity-50 text-white transition-all flex items-center justify-center space-x-2 cursor-pointer"
             >
               {isAnalyzing ? (
                 <>
@@ -281,11 +281,11 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
                   <p className="text-[11px] text-slate-500">Spatial localization on highest-anomaly frame</p>
                 </div>
                 {analysis.elaHeatmapBase64 && (
-                  <div className={`flex p-0.5 rounded-lg border text-[10px] ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+                  <div className={`flex p-0.5 rounded-lg border text-[10px] ${isDark ? 'bg-[#091029] border-[#223266]' : 'bg-[#EEF3FB] border-[#D8E2F3]'}`}>
                     <button
                       onClick={() => setFrameViewMode('keyframe')}
                       className={`px-2 py-1 rounded font-semibold cursor-pointer ${
-                        frameViewMode === 'keyframe' ? 'bg-indigo-600 text-white' : 'text-slate-500'
+                        frameViewMode === 'keyframe' ? 'bg-[#7C3AED] text-white' : 'text-slate-500'
                       }`}
                     >
                       Frame
@@ -293,7 +293,7 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
                     <button
                       onClick={() => setFrameViewMode('ela')}
                       className={`px-2 py-1 rounded font-semibold cursor-pointer ${
-                        frameViewMode === 'ela' ? 'bg-indigo-600 text-white' : 'text-slate-500'
+                        frameViewMode === 'ela' ? 'bg-[#06B6D4] text-[#081026] font-bold' : 'text-slate-500'
                       }`}
                     >
                       ELA
@@ -302,7 +302,7 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
                 )}
               </div>
 
-              <div className="relative rounded-xl overflow-hidden border border-slate-800 aspect-video bg-slate-950">
+              <div className="relative rounded-xl overflow-hidden border border-[#223266] aspect-video bg-[#080E23]">
                 <img
                   src={frameViewMode === 'ela' && analysis.elaHeatmapBase64 ? analysis.elaHeatmapBase64 : analysis.flaggedKeyframeBase64}
                   alt="Flagged keyframe"
@@ -359,10 +359,10 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
               </div>
 
               {/* Timeline Chart */}
-              <div className={`p-4 rounded-xl border mb-6 ${isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+              <div className={`p-4 rounded-xl border mb-6 ${isDark ? 'bg-[#091029]/90 border-[#223266]' : 'bg-[#F8FAFF] border-[#DCE5F5]'}`}>
                 <div className="flex items-center justify-between mb-3">
-                  <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center space-x-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                    <Activity className="w-4 h-4 text-indigo-500" />
+                  <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center space-x-2 ${isDark ? 'text-slate-200' : 'text-[#101A3C]'}`}>
+                    <Activity className="w-4 h-4 text-[#7C3AED]" />
                     <span>Frame Anomaly Score Over Timeline</span>
                   </h4>
                   <span className="text-[11px] text-slate-500">
@@ -372,26 +372,26 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
                 <div className="h-48 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={analysis.framePoints}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#1e293b' : '#e2e8f0'} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#1E2C59' : '#E2E8F0'} />
                       <XAxis dataKey="timestamp" stroke="#64748b" tick={{ fontSize: 10 }} />
                       <YAxis domain={[0, 100]} stroke="#64748b" tick={{ fontSize: 10 }} />
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                          borderColor: isDark ? '#334155' : '#cbd5e1',
-                          borderRadius: '8px',
-                          color: isDark ? '#f8fafc' : '#0f172a',
+                          backgroundColor: isDark ? '#101A3C' : '#ffffff',
+                          borderColor: isDark ? '#2563EB' : '#cbd5e1',
+                          borderRadius: '10px',
+                          color: isDark ? '#f8fafc' : '#101A3C',
                           fontSize: '12px'
                         }}
                       />
-                      <ReferenceLine y={60} stroke="#f43f5e" strokeDasharray="3 3" />
+                      <ReferenceLine y={60} stroke="#F97316" strokeDasharray="3 3" />
                       <Line
                         type="monotone"
                         dataKey="anomalyScore"
                         name="Anomaly Score"
-                        stroke={analysis.verdict === 'DEEPFAKE' ? '#f43f5e' : analysis.verdict === 'SUSPICIOUS' ? '#f59e0b' : '#10b981'}
-                        strokeWidth={2}
-                        dot={{ r: 3 }}
+                        stroke={analysis.verdict === 'DEEPFAKE' ? '#f43f5e' : analysis.verdict === 'SUSPICIOUS' ? '#F97316' : '#06B6D4'}
+                        strokeWidth={2.5}
+                        dot={{ r: 3.5 }}
                       />
                     </LineChart>
                   </ResponsiveContainer>
@@ -417,10 +417,10 @@ export const VideoDetector: React.FC<VideoDetectorProps> = ({
                     onOpenReport(selectedTitle || 'Video Analysis', 'video', analysis.verdict, analysis.deepfakeProbability, analysis)
                   }
                   className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center space-x-2 cursor-pointer ${
-                    isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white' : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-white'
+                    isDark ? 'bg-[#2563EB] hover:bg-[#1D4ED8] border-[#3B82F6] text-white' : 'bg-[#101A3C] hover:bg-[#1B2B5E] border-[#101A3C] text-white'
                   }`}
                 >
-                  <FileCheck className="w-4 h-4 text-indigo-400" />
+                  <FileCheck className="w-4 h-4 text-[#06B6D4]" />
                   <span>Generate Video Forensic Report</span>
                 </button>
               </div>

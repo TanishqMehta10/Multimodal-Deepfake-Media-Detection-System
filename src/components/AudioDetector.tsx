@@ -128,13 +128,13 @@ export const AudioDetector: React.FC<AudioDetectorProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className={`text-2xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-            <span className={`p-2 rounded-xl border ${isDark ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-emerald-50 border-emerald-200 text-emerald-600'}`}>
+          <h2 className={`text-2xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-[#101A3C]'}`}>
+            <span className={`p-2 rounded-xl border ${isDark ? 'bg-[#0D9488]/20 border-[#0D9488]/45 text-[#5EEAD4]' : 'bg-[#0D9488]/10 border-[#0D9488]/30 text-[#0D9488]'}`}>
               <Mic className="w-5 h-5" />
             </span>
             <span>Voice & Audio Acoustic Forensics</span>
           </h2>
-          <p className={`text-sm mt-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+          <p className={`text-sm mt-1 ${isDark ? 'text-slate-300/80' : 'text-slate-600'}`}>
             Measures STFT frequency roll-off, fundamental pitch (F0) jitter, spectral flatness, and silence-gate dropouts.
           </p>
         </div>
@@ -142,10 +142,10 @@ export const AudioDetector: React.FC<AudioDetectorProps> = ({
         <button
           onClick={onOpenLiveMic}
           className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center space-x-2 cursor-pointer self-start md:self-auto ${
-            isDark ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200' : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+            isDark ? 'bg-[#101A3C] hover:bg-[#192754] border-[#0D9488]/45 text-slate-100' : 'bg-white hover:bg-[#F0FDFA] border-[#99F6E4] text-[#101A3C]'
           }`}
         >
-          <Radio className="w-4 h-4 text-emerald-500" />
+          <Radio className="w-4 h-4 text-[#0D9488]" />
           <span>Record Live Microphone</span>
         </button>
       </div>
@@ -161,19 +161,19 @@ export const AudioDetector: React.FC<AudioDetectorProps> = ({
         <div className="lg:col-span-5 space-y-5">
           <GlassCard>
             <div className="flex items-center justify-between mb-4">
-              <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                <Layers className="w-4 h-4 text-emerald-500" />
+              <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-[#101A3C]'}`}>
+                <Layers className="w-4 h-4 text-[#0D9488]" />
                 <span>Audio Sample Player</span>
               </h3>
             </div>
 
-            <div className={`p-6 rounded-xl border flex flex-col items-center justify-center space-y-3 ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+            <div className={`p-6 rounded-xl border flex flex-col items-center justify-center space-y-3 ${isDark ? 'bg-[#091029] border-[#223266]' : 'bg-[#F4F7FC] border-[#D8E2F3]'}`}>
               {selectedAudioUrl ? (
                 <>
                   <audio ref={audioRef} src={selectedAudioUrl} onEnded={() => setIsPlaying(false)} />
                   <button
                     onClick={togglePlay}
-                    className="w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center transition-colors cursor-pointer"
+                    className="w-14 h-14 rounded-full bg-[#0D9488] hover:bg-[#0F766E] shadow-[0_8px_20px_-4px_rgba(13,148,136,0.5)] text-white flex items-center justify-center transition-all cursor-pointer"
                   >
                     {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
                   </button>
@@ -193,7 +193,7 @@ export const AudioDetector: React.FC<AudioDetectorProps> = ({
             <div
               onClick={() => fileInputRef.current?.click()}
               className={`mt-4 p-4 border-2 border-dashed rounded-xl text-center cursor-pointer transition-colors ${
-                isDark ? 'border-slate-700 hover:border-emerald-400 bg-slate-950/40 text-slate-300' : 'border-slate-300 hover:border-emerald-500 bg-slate-50 text-slate-700'
+                isDark ? 'border-[#2B3E7B] hover:border-[#0D9488] bg-[#091029]/60 text-slate-300' : 'border-[#99F6E4] hover:border-[#0D9488] bg-[#F0FDFA] text-slate-700'
               }`}
             >
               <input
@@ -204,7 +204,7 @@ export const AudioDetector: React.FC<AudioDetectorProps> = ({
                 onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
               />
               <div className="flex items-center justify-center space-x-2 text-xs font-medium">
-                <Upload className="w-4 h-4 text-emerald-500" />
+                <Upload className="w-4 h-4 text-[#0D9488]" />
                 <span>Upload WAV, MP3, OGG, FLAC, or M4A</span>
               </div>
             </div>
@@ -213,7 +213,7 @@ export const AudioDetector: React.FC<AudioDetectorProps> = ({
               id="btn-run-audio-analysis"
               disabled={isAnalyzing || !selectedAudioUrl}
               onClick={() => runDetection()}
-              className="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors flex items-center justify-center space-x-2 cursor-pointer"
+              className="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-[#0D9488] hover:bg-[#0F766E] shadow-[0_8px_20px_-4px_rgba(13,148,136,0.45)] disabled:opacity-50 text-white transition-all flex items-center justify-center space-x-2 cursor-pointer"
             >
               {isAnalyzing ? (
                 <>
@@ -244,48 +244,48 @@ export const AudioDetector: React.FC<AudioDetectorProps> = ({
               />
 
               <div className="grid grid-cols-3 gap-3 mb-6 text-center">
-                <div className={`p-3 rounded-xl border ${isDark ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                <div className={`p-3 rounded-xl border ${isDark ? 'bg-[#091029]/80 border-[#223266]' : 'bg-[#F8FAFF] border-[#DCE5F5]'}`}>
                   <div className="text-[10px] uppercase font-bold text-slate-500">85% Cutoff</div>
                   <div className="text-sm font-extrabold mt-0.5">{analysis.spectralCutoffHz} Hz</div>
                 </div>
-                <div className={`p-3 rounded-xl border ${isDark ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                <div className={`p-3 rounded-xl border ${isDark ? 'bg-[#091029]/80 border-[#223266]' : 'bg-[#F8FAFF] border-[#DCE5F5]'}`}>
                   <div className="text-[10px] uppercase font-bold text-slate-500">Pitch Jitter</div>
                   <div className="text-sm font-extrabold mt-0.5">{analysis.pitchJitter}</div>
                 </div>
-                <div className={`p-3 rounded-xl border ${isDark ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                <div className={`p-3 rounded-xl border ${isDark ? 'bg-[#091029]/80 border-[#223266]' : 'bg-[#F8FAFF] border-[#DCE5F5]'}`}>
                   <div className="text-[10px] uppercase font-bold text-slate-500">Room Tone</div>
                   <div className="text-sm font-extrabold mt-0.5">{analysis.backgroundNoiseContinuity}%</div>
                 </div>
               </div>
 
-              <div className={`p-4 rounded-xl border mb-6 ${isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+              <div className={`p-4 rounded-xl border mb-6 ${isDark ? 'bg-[#091029]/90 border-[#223266]' : 'bg-[#F8FAFF] border-[#DCE5F5]'}`}>
                 <div className="flex items-center justify-between mb-3">
-                  <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center space-x-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                    <Activity className="w-4 h-4 text-emerald-500" />
+                  <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center space-x-2 ${isDark ? 'text-slate-200' : 'text-[#101A3C]'}`}>
+                    <Activity className="w-4 h-4 text-[#0D9488]" />
                     <span>Measured Spectral Band Power vs Human Reference</span>
                   </h4>
                 </div>
                 <div className="h-48 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={analysis.frequencyBins}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#1e293b' : '#e2e8f0'} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#1E2C59' : '#e2e8f0'} />
                       <XAxis dataKey="frequencyHz" stroke="#64748b" tick={{ fontSize: 10 }} />
                       <YAxis domain={[0, 100]} stroke="#64748b" tick={{ fontSize: 10 }} />
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                          borderColor: isDark ? '#334155' : '#cbd5e1',
-                          borderRadius: '8px',
-                          color: isDark ? '#f8fafc' : '#0f172a',
+                          backgroundColor: isDark ? '#101A3C' : '#ffffff',
+                          borderColor: isDark ? '#0D9488' : '#cbd5e1',
+                          borderRadius: '10px',
+                          color: isDark ? '#f8fafc' : '#101A3C',
                           fontSize: '12px'
                         }}
                       />
                       <Legend wrapperStyle={{ fontSize: '11px' }} />
-                      <Bar dataKey="originalLevel" name="Human Speech Ref" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="originalLevel" name="Human Speech Ref" fill="#06B6D4" radius={[4, 4, 0, 0]} />
                       <Bar
                         dataKey="detectedLevel"
                         name="Measured Audio"
-                        fill={analysis.verdict === 'DEEPFAKE' ? '#f43f5e' : '#0284c7'}
+                        fill={analysis.verdict === 'DEEPFAKE' ? '#f43f5e' : '#0D9488'}
                         radius={[4, 4, 0, 0]}
                       />
                     </BarChart>
@@ -309,10 +309,10 @@ export const AudioDetector: React.FC<AudioDetectorProps> = ({
                     onOpenReport(selectedTitle || 'Audio Analysis', 'audio', analysis.verdict, analysis.deepfakeProbability, analysis)
                   }
                   className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center space-x-2 cursor-pointer ${
-                    isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white' : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-white'
+                    isDark ? 'bg-[#2563EB] hover:bg-[#1D4ED8] border-[#3B82F6] text-white' : 'bg-[#101A3C] hover:bg-[#1B2B5E] border-[#101A3C] text-white'
                   }`}
                 >
-                  <FileCheck className="w-4 h-4 text-emerald-400" />
+                  <FileCheck className="w-4 h-4 text-[#06B6D4]" />
                   <span>Generate Audio Forensic Report</span>
                 </button>
               </div>

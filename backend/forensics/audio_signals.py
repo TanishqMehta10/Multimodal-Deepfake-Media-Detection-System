@@ -9,8 +9,33 @@ import os
 import tempfile
 from typing import Any, Dict, List, Tuple
 
+import cv2
 import librosa
 import numpy as np
+
+from backend.forensics.image_signals import encode_preview_b64
+
+
+def _render_waveform_preview(y_norm: np.ndarray) -> str:
+    """Renders a compact Midnight Navy + Teal waveform proof image for audio reports and history."""
+    width, height = 520, 120
+    canvas = np.full((height, width, 3), (60, 26, 16), dtype=np.uint8)  # #101A3C Midnight Navy BGR
+    mid_y = height // 2
+    cv2.line(canvas, (10, mid_y), (width - 10, mid_y), (105, 58, 36), 1)
+
+    bar_color = (136, 148, 13)  # #0D9488 Teal BGR
+
+    num_bars = 96
+    chunks = np.array_split(np.abs(y_norm), num_bars)
+    bar_step = (width - 24) / float(num_bars)
+    for i, ch in enumerate(chunks):
+        amp = float(np.max(ch)) if len(ch) else 0.0
+        half_h = max(3, int(round(amp * (height * 0.40))))
+        x0 = int(12 + i * bar_step)
+        x1 = max(x0 + 2, int(x0 + bar_step * 0.65))
+        cv2.rectangle(canvas, (x0, mid_y - half_h), (x1, mid_y + half_h), bar_color, -1)
+
+    return encode_preview_b64(canvas, max_dim=520, quality=76)
 
 
 def _band_energy_db(power_spec: np.ndarray, freqs: np.ndarray, f_low: float, f_high: float) -> float:
@@ -141,6 +166,7 @@ def analyze_audio_signals(file_bytes: bytes, filename: str = "audio.wav") -> Dic
 
     confidence = round(float(np.clip(70.0 + abs(prob - 50.0) * 0.55, 65.0, 96.5)), 1)
     duration_sec = round(len(y) / float(sr), 2)
+    waveform_b64 = _render_waveform_preview(y_norm)
 
     technical_breakdown = [
         f"Sample rate: {sr} Hz; Analyzed duration: {duration_sec}s.",
@@ -155,6 +181,9 @@ def analyze_audio_signals(file_bytes: bytes, filename: str = "audio.wav") -> Dic
         "verdict": verdict,
         "confidence": confidence,
         "synthesizerType": synthesizer_type,
+        "durationSeconds": duration_sec,
+        "sampleRateHz": int(sr),
+        "waveformPreviewBase64": waveform_b64,
         "pitchJitter": round(pitch_jitter, 4),
         "spectralCutoffHz": spectral_cutoff_hz,
         "phaseDiscontinuityScore": phase_discontinuity_score,

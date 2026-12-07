@@ -24,7 +24,7 @@ def _format_timestamp(seconds: float) -> str:
 
 
 def _frame_noise_disparity(rgb: np.ndarray) -> Tuple[float, float]:
-    """Compares edge-masked high-pass sensor noise std in the central zone vs outer border."""
+    """Compares brightness-normalized sensor noise std in the central zone vs outer border."""
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
     kernel = np.array([[-1, 2, -1], [2, -4, 2], [-1, 2, -1]], dtype=np.float32) / 4.0
     res = cv2.filter2D(gray, -1, kernel)
@@ -37,16 +37,21 @@ def _frame_noise_disparity(rgb: np.ndarray) -> Tuple[float, float]:
 
     center_mask = np.zeros((h, w), dtype=bool)
     center_mask[cy0:cy1, cx0:cx1] = True
-    center_vals = res[center_mask & non_edge]
-    outer_vals = res[(~center_mask) & non_edge]
+    c_mask = center_mask & non_edge
+    o_mask = (~center_mask) & non_edge
+    center_vals = res[c_mask] if int(np.count_nonzero(c_mask)) >= 32 else res[center_mask]
+    outer_vals = res[o_mask] if int(np.count_nonzero(o_mask)) >= 32 else res[~center_mask]
+    c_luma = float(np.mean(gray[c_mask])) if int(np.count_nonzero(c_mask)) >= 32 else float(np.mean(gray[center_mask]))
+    o_luma = float(np.mean(gray[o_mask])) if int(np.count_nonzero(o_mask)) >= 32 else float(np.mean(gray[~center_mask]))
 
-    c_std = float(np.std(center_vals)) if center_vals.size >= 32 else float(np.std(res[center_mask]))
-    o_std = float(np.std(outer_vals)) if outer_vals.size >= 32 else float(np.std(res[~center_mask]))
-    abs_gap = abs(c_std - o_std)
-    if abs_gap < 1.2:
-        return float(np.clip(abs_gap * 8.0, 0.0, 15.0)), float(np.std(res))
-    ratio = abs_gap / (max(c_std, o_std) + 1.5)
-    return float(np.clip(ratio * 85.0, 0.0, 90.0)), float(np.std(res))
+    # Normalize by local luminance so natural backlit rooms do not look like a face-swap grain splice.
+    c_norm = float(np.std(center_vals)) / (0.15 * c_luma + 18.0)
+    o_norm = float(np.std(outer_vals)) / (0.15 * o_luma + 18.0)
+    abs_gap = abs(c_norm - o_norm)
+    if abs_gap < 0.08:
+        return float(np.clip(abs_gap * 110.0, 0.0, 14.0)), float(np.std(res))
+    ratio = abs_gap / (max(c_norm, o_norm) + 0.08)
+    return float(np.clip(ratio * 72.0, 0.0, 88.0)), float(np.std(res))
 
 
 def analyze_video_signals(file_bytes: bytes, filename: str = "video.mp4") -> Dict[str, Any]:
@@ -115,6 +120,7 @@ def analyze_video_signals(file_bytes: bytes, filename: str = "video.mp4") -> Dic
     flicker_vals: List[float] = []
     sampled_pil_rgb: List[Image.Image] = []
     prev_small_gray = None
+    prev_hist = None
 
     for i, (frame_idx, ts_sec, bgr) in enumerate(sampled_frames):
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
@@ -123,13 +129,20 @@ def analyze_video_signals(file_bytes: bytes, filename: str = "video.mp4") -> Dic
         noise_stds.append(noise_std)
         disparities.append(disparity)
 
-        small_gray = cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), (160, 90), interpolation=cv2.INTER_AREA).astype(np.float32)
-        if prev_small_gray is not None:
+        small_u8 = cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), (160, 90), interpolation=cv2.INTER_AREA)
+        curr_hist = cv2.calcHist([small_u8], [0], None, [32], [0, 256])
+        cv2.normalize(curr_hist, curr_hist)
+        small_gray = small_u8.astype(np.float32)
+        if prev_small_gray is not None and prev_hist is not None:
+            hist_corr = float(cv2.compareHist(prev_hist, curr_hist, cv2.HISTCMP_CORREL))
+            hist_delta = float(np.clip(1.0 - hist_corr, 0.0, 1.0))
             diff = np.abs(small_gray - prev_small_gray)
-            flicker = float(np.std(diff) / (np.mean(diff) + 6.0))
+            centered_diff = float(np.std(diff - np.mean(diff)) / 42.0)
+            flicker = float(np.clip(0.55 * hist_delta + 0.45 * centered_diff, 0.0, 1.2))
         else:
-            flicker = 0.08
+            flicker = 0.05
         prev_small_gray = small_gray
+        prev_hist = curr_hist
         flicker_vals.append(flicker)
 
         ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
@@ -139,13 +152,13 @@ def analyze_video_signals(file_bytes: bytes, filename: str = "video.mp4") -> Dic
             ela_diff = cv2.absdiff(bgr, recomp).astype(np.float32)
             ela_std = float(np.std(ela_diff))
 
-        score = float(np.clip(disparity * 0.38 + flicker * 28.0 + max(0.0, ela_std - 4.0) * 4.0, 4.0, 96.0))
+        score = float(np.clip(disparity * 0.34 + flicker * 26.0 + max(0.0, ela_std - 4.5) * 3.8, 4.0, 96.0))
         frame_scores.append(score)
 
         note = None
         if score >= 62.0:
             note = "High center-vs-background grain & compression disparity"
-        elif flicker >= 0.95:
+        elif flicker >= 0.75:
             note = "Abrupt structural cut or temporal flicker jump"
 
         frame_points.append({
@@ -171,23 +184,28 @@ def analyze_video_signals(file_bytes: bytes, filename: str = "video.mp4") -> Dic
         except Exception:
             keyframe_analysis = {}
 
-    noise_jump = float(np.std(noise_stds) / (np.mean(noise_stds) + 1e-4)) if noise_stds else 0.0
+    if len(noise_stds) >= 4:
+        q75, q25 = np.percentile(noise_stds, [75, 25])
+        med_noise = float(np.median(noise_stds))
+        noise_jump = float((q75 - q25) / (med_noise + 0.8))
+    else:
+        noise_jump = float(np.std(noise_stds) / (np.mean(noise_stds) + 0.8)) if noise_stds else 0.0
     mean_disparity = float(np.mean(disparities)) if disparities else 0.0
     max_frame_score = float(np.max(frame_scores)) if frame_scores else 0.0
     mean_frame_score = float(np.mean(frame_scores)) if frame_scores else 0.0
     max_flicker = float(np.max(flicker_vals)) if flicker_vals else 0.0
 
     keyframe_risk = float(keyframe_analysis.get("deepfakeProbability", mean_frame_score))
-    combined_risk = 0.42 * mean_frame_score + 0.25 * max_frame_score + 0.20 * keyframe_risk + 0.13 * min(95.0, noise_jump * 130.0)
+    combined_risk = 0.42 * mean_frame_score + 0.25 * max_frame_score + 0.20 * keyframe_risk + 0.13 * min(95.0, noise_jump * 95.0)
     prob = int(round(float(np.clip(combined_risk, 4.0, 97.0))))
 
     verdict = "DEEPFAKE" if prob >= 65 else ("SUSPICIOUS" if prob >= 40 else "AUTHENTIC")
 
     face_swap_detected = bool(
-        mean_disparity >= 42.0 or (prob >= 60 and keyframe_analysis.get("signalMetrics", {}).get("elaSpikeScore", 0) >= 35.0)
+        mean_disparity >= 58.0 or (prob >= 64 and keyframe_analysis.get("signalMetrics", {}).get("elaSpikeScore", 0) >= 42.0)
     )
-    temporal_splice = bool(max_flicker >= 0.95 or noise_jump >= 0.28)
-    temporal_consistency_score = round(float(np.clip(100.0 - (noise_jump * 110.0 + max_flicker * 18.0), 8.0, 98.0)), 1)
+    temporal_splice = bool(max_flicker >= 0.75 or noise_jump >= 0.45)
+    temporal_consistency_score = round(float(np.clip(100.0 - (noise_jump * 55.0 + max_flicker * 22.0), 8.0, 98.0)), 1)
 
     signal_tags: List[str] = []
     if face_swap_detected:
@@ -210,6 +228,28 @@ def analyze_video_signals(file_bytes: bytes, filename: str = "video.mp4") -> Dic
         ok_k, buf_k = cv2.imencode(".jpg", sampled_frames[idx][2], [cv2.IMWRITE_JPEG_QUALITY, 80])
         if ok_k:
             keyframes_jpeg.append(buf_k.tobytes())
+
+    # Capture 3 to 5 chronological video snapshots for forensic report & history evidence
+    snap_count = min(5, len(sampled_frames))
+    snap_indices = sorted({int(round(i)) for i in np.linspace(0, len(sampled_frames) - 1, snap_count)})
+    if worst_idx not in snap_indices:
+        if len(snap_indices) < 5:
+            snap_indices = sorted(snap_indices + [worst_idx])
+        else:
+            mid_candidates = snap_indices[1:-1] or snap_indices
+            replace_idx = min(mid_candidates, key=lambda idx: abs(idx - worst_idx))
+            snap_indices = sorted([worst_idx if idx == replace_idx else idx for idx in snap_indices])
+
+    video_snapshots: List[Dict[str, Any]] = []
+    for s_idx in snap_indices:
+        s_frame_num, s_ts, s_bgr = sampled_frames[s_idx]
+        snap_score = int(round(frame_scores[s_idx])) if s_idx < len(frame_scores) else prob
+        video_snapshots.append({
+            "frame": int(s_frame_num),
+            "timestamp": _format_timestamp(s_ts),
+            "anomalyScore": snap_score,
+            "imageBase64": encode_preview_b64(s_bgr, max_dim=360, quality=68),
+        })
 
     confidence = round(float(np.clip(70.0 + abs(prob - 50.0) * 0.52, 65.0, 96.5)), 1)
 
@@ -234,6 +274,7 @@ def analyze_video_signals(file_bytes: bytes, filename: str = "video.mp4") -> Dic
         "framePoints": frame_points,
         "anomalyRegions": keyframe_analysis.get("anomalyRegions", []),
         "flaggedKeyframeBase64": encode_preview_b64(worst_bgr, max_dim=560),
+        "videoSnapshots": video_snapshots,
         "flaggedTimestamp": _format_timestamp(worst_ts),
         "elaHeatmapBase64": keyframe_analysis.get("elaHeatmapBase64"),
         "technicalBreakdown": technical_breakdown,

@@ -76,20 +76,20 @@ export const LinkDetector: React.FC<LinkDetectorProps> = ({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className={`text-2xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-          <span className={`p-2 rounded-xl border ${isDark ? 'bg-pink-500/10 border-pink-500/30 text-pink-400' : 'bg-pink-50 border-pink-200 text-pink-600'}`}>
+        <h2 className={`text-2xl font-extrabold flex items-center space-x-3 ${isDark ? 'text-white' : 'text-[#101A3C]'}`}>
+          <span className={`p-2 rounded-xl border ${isDark ? 'bg-[#F97316]/20 border-[#F97316]/45 text-[#FDBA74]' : 'bg-[#F97316]/10 border-[#F97316]/30 text-[#EA580C]'}`}>
             <Link2 className="w-5 h-5" />
           </span>
           <span>Social Media Link & Preview Forensics</span>
         </h2>
-        <p className={`text-sm mt-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+        <p className={`text-sm mt-1 ${isDark ? 'text-slate-300/80' : 'text-slate-600'}`}>
           Safely fetches public oEmbed/OpenGraph metadata and runs ELA, noise, and Vision+RAG forensics on the preview image.
         </p>
       </div>
 
-      <GlassCard>
+      <GlassCard glowColor="orange">
         <div className="space-y-3">
-          <label className={`text-xs font-bold uppercase tracking-wider block ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+          <label className={`text-xs font-bold uppercase tracking-wider block ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
             Public Media URL (YouTube, Shorts, Instagram, TikTok, X, or Web Page)
           </label>
           <div className="flex flex-col sm:flex-row items-center gap-3">
@@ -104,10 +104,10 @@ export const LinkDetector: React.FC<LinkDetectorProps> = ({
                 onChange={(e) => setUrl(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAnalyze()}
                 placeholder="https://www.youtube.com/watch?v=... or public post URL"
-                className={`w-full pl-10 pr-4 py-3 rounded-xl text-sm focus:outline-none focus:border-sky-500 transition-colors ${
+                className={`w-full pl-10 pr-4 py-3 rounded-xl text-sm focus:outline-none focus:border-[#F97316] transition-colors ${
                   isDark
-                    ? 'bg-slate-950 border border-slate-800 text-white placeholder-slate-500'
-                    : 'bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400'
+                    ? 'bg-[#091029] border border-[#223266] text-white placeholder-slate-500'
+                    : 'bg-[#F8FAFF] border border-[#D8E2F3] text-[#101A3C] placeholder-slate-400'
                 }`}
               />
             </div>
@@ -116,7 +116,7 @@ export const LinkDetector: React.FC<LinkDetectorProps> = ({
               id="btn-analyze-link"
               disabled={isAnalyzing || !url.trim()}
               onClick={handleAnalyze}
-              className="w-full sm:w-auto px-6 py-3 rounded-xl font-bold text-sm bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white transition-colors flex items-center justify-center space-x-2 cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto px-6 py-3 rounded-xl font-bold text-sm bg-[#F97316] hover:bg-[#EA580C] shadow-[0_8px_20px_-4px_rgba(249,115,22,0.45)] disabled:opacity-50 text-white transition-all flex items-center justify-center space-x-2 cursor-pointer whitespace-nowrap"
             >
               {isAnalyzing ? (
                 <>
@@ -157,7 +157,11 @@ export const LinkDetector: React.FC<LinkDetectorProps> = ({
                   <button
                     onClick={() => setShowEla(!showEla)}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer shrink-0 ${
-                      showEla ? 'bg-sky-600 text-white border-sky-600' : isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-300 text-slate-700'
+                      showEla
+                        ? 'bg-[#06B6D4] text-[#081026] border-[#06B6D4] font-bold'
+                        : isDark
+                        ? 'bg-[#0B122B] border-[#223266] text-slate-300'
+                        : 'bg-[#EEF3FB] border-[#D8E2F3] text-[#101A3C]'
                     }`}
                   >
                     {showEla ? 'Thumbnail' : 'ELA Map'}
@@ -165,7 +169,7 @@ export const LinkDetector: React.FC<LinkDetectorProps> = ({
                 )}
               </div>
 
-              <div className={`relative rounded-xl overflow-hidden border aspect-video mb-4 flex items-center justify-center ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+              <div className={`relative rounded-xl overflow-hidden border aspect-video mb-4 flex items-center justify-center ${isDark ? 'bg-[#080E23] border-[#223266]' : 'bg-[#F4F7FC] border-[#D8E2F3]'}`}>
                 {analysis.thumbnailUrl ? (
                   <>
                     <img
@@ -192,7 +196,7 @@ export const LinkDetector: React.FC<LinkDetectorProps> = ({
                 )}
               </div>
 
-              <div className={`p-3 rounded-xl border space-y-2 text-xs ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+              <div className={`p-3 rounded-xl border space-y-2 text-xs ${isDark ? 'bg-[#091029]/80 border-[#223266]' : 'bg-[#F8FAFF] border-[#DCE5F5]'}`}>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Risk Rating:</span>
                   <span className="font-bold">{analysis.viralRiskLevel}</span>
@@ -239,10 +243,10 @@ export const LinkDetector: React.FC<LinkDetectorProps> = ({
                     onOpenReport(analysis.title || 'Link Analysis', 'link', analysis.verdict, analysis.overallScore, analysis)
                   }
                   className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center space-x-2 cursor-pointer ${
-                    isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white' : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-white'
+                    isDark ? 'bg-[#2563EB] hover:bg-[#1D4ED8] border-[#3B82F6] text-white' : 'bg-[#101A3C] hover:bg-[#1B2B5E] border-[#101A3C] text-white'
                   }`}
                 >
-                  <FileCheck className="w-4 h-4 text-sky-400" />
+                  <FileCheck className="w-4 h-4 text-[#06B6D4]" />
                   <span>Generate Link Forensic Report</span>
                 </button>
               </div>

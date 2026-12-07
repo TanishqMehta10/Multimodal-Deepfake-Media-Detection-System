@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -211,7 +211,7 @@ async def export_report(req: ReportRequest) -> Dict[str, Any]:
 
 
 dist_dir = os.path.join(os.getcwd(), "dist")
-if os.path.exists(dist_dir):
+if settings.app_env == "production" and os.path.exists(dist_dir):
     assets_dir = os.path.join(dist_dir, "assets")
     if os.path.exists(assets_dir):
         app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
@@ -228,6 +228,10 @@ if os.path.exists(dist_dir):
         if file_path.startswith(os.path.normpath(dist_dir)) and os.path.isfile(file_path):
             return FileResponse(file_path)
         return FileResponse(os.path.join(dist_dir, "index.html"))
+else:
+    @app.get("/", include_in_schema=False)
+    async def backend_root():
+        return RedirectResponse(url="/docs")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 import React from 'react';
-import { HealthStatus, MediaCategory } from '../types';
+import { MediaCategory } from '../types';
 import { useTheme } from '../context/ThemeContext';
 import {
   ShieldCheck,
@@ -9,7 +9,6 @@ import {
   Link2,
   History,
   LayoutDashboard,
-  Terminal,
   Sun,
   Moon
 } from 'lucide-react';
@@ -17,17 +16,13 @@ import {
 interface HeaderProps {
   activeTab: 'overview' | MediaCategory | 'history';
   setActiveTab: (tab: 'overview' | MediaCategory | 'history') => void;
-  onOpenFastApiModal: () => void;
   historyCount: number;
-  health: HealthStatus | null;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
-  onOpenFastApiModal,
-  historyCount,
-  health
+  historyCount
 }) => {
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === 'dark';
@@ -41,12 +36,21 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'history', label: 'Archive', icon: History, badge: historyCount > 0 ? historyCount : undefined }
   ];
 
-  const isOnline = health?.status === 'online';
+  const activePillMap: Record<string, string> = {
+    overview: 'bg-gradient-to-r from-[#2563EB] to-[#4F46E5] text-white border-white/20 shadow-[0_4px_16px_rgba(37,99,235,0.5)]',
+    image: 'bg-gradient-to-r from-[#2563EB] to-[#06B6D4] text-white border-white/20 shadow-[0_4px_16px_rgba(37,99,235,0.5)]',
+    video: 'bg-gradient-to-r from-[#7C3AED] to-[#6366F1] text-white border-white/20 shadow-[0_4px_16px_rgba(124,58,237,0.5)]',
+    audio: 'bg-gradient-to-r from-[#0D9488] to-[#14B8A6] text-white border-white/20 shadow-[0_4px_16px_rgba(13,148,136,0.5)]',
+    link: 'bg-gradient-to-r from-[#F97316] to-[#FB923C] text-white border-white/20 shadow-[0_4px_16px_rgba(249,115,22,0.5)]',
+    history: 'bg-gradient-to-r from-[#2563EB] to-[#7C3AED] text-white border-white/20 shadow-[0_4px_16px_rgba(37,99,235,0.5)]'
+  };
 
   return (
     <header
       className={`sticky top-0 z-40 backdrop-blur-xl transition-colors duration-200 ${
-        isDark ? 'bg-slate-950/90 border-b border-slate-800' : 'bg-white/90 border-b border-slate-200'
+        isDark
+          ? 'bg-gradient-to-r from-[#0A112E] via-[#101A3C] to-[#192D7A] border-b border-white/10 shadow-[0_8px_30px_rgba(10,17,46,0.4)]'
+          : 'bg-gradient-to-r from-white/95 via-[#F5F8FF]/95 to-[#EBF2FF]/95 border-b border-[#D5E2FA] shadow-[0_6px_24px_-10px_rgba(37,99,235,0.16)]'
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -59,25 +63,20 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <div
               className={`flex items-center justify-center w-10 h-10 rounded-xl border ${
-                isDark ? 'bg-slate-900 border-sky-500/40 text-sky-400' : 'bg-slate-900 border-slate-800 text-sky-400'
+                isDark
+                  ? 'bg-gradient-to-br from-[#2563EB]/35 via-[#101A3C] to-[#7C3AED]/45 border-[#06B6D4]/50 text-[#22D3EE] shadow-[0_0_18px_rgba(37,99,235,0.45)]'
+                  : 'bg-gradient-to-br from-[#2563EB] via-[#4F46E5] to-[#7C3AED] border-[#2563EB]/30 text-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.5)]'
               }`}
             >
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <span className={`text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <span className={`text-lg font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-[#101A3C]'}`}>
                   TruthLens
                 </span>
-                <span
-                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
-                    isDark ? 'bg-slate-900 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  v2.1
-                </span>
               </div>
-              <p className={`text-[11px] hidden sm:block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <p className={`text-[11px] hidden sm:block ${isDark ? 'text-slate-300/80' : 'text-slate-500'}`}>
                 Digital Media Forensics & Explainable RAG
               </p>
             </div>
@@ -85,8 +84,8 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Center Navigation */}
           <nav
-            className={`hidden lg:flex items-center space-x-1 p-1 rounded-xl border ${
-              isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+            className={`hidden lg:flex items-center space-x-1 p-1 rounded-2xl border backdrop-blur-md ${
+              isDark ? 'bg-white/8 border-white/15' : 'bg-[#EEF3FF] border-[#D5E2FA]'
             }`}
           >
             {tabs.map((tab) => {
@@ -97,20 +96,26 @@ export const Header: React.FC<HeaderProps> = ({
                   key={tab.id}
                   id={`nav-tab-${tab.id}`}
                   onClick={() => setActiveTab(tab.id as any)}
-                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
                     isActive
-                      ? isDark
-                        ? 'bg-sky-500/15 text-sky-300 border border-sky-500/40'
-                        : 'bg-white text-slate-900 border border-slate-300 shadow-xs'
+                      ? activePillMap[tab.id]
                       : isDark
-                      ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
+                      ? 'text-slate-200/85 hover:text-white hover:bg-white/10 border-transparent'
+                      : 'text-[#334155] hover:text-[#101A3C] hover:bg-white/90 border-transparent'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
                   <span>{tab.label}</span>
                   {tab.badge !== undefined && (
-                    <span className="ml-1 px-1.5 py-0.2 text-[10px] font-bold bg-sky-500/20 text-sky-500 rounded-full">
+                    <span
+                      className={`ml-1 px-1.5 py-0.2 text-[10px] font-bold rounded-full ${
+                        isActive
+                          ? 'bg-white/25 text-white'
+                          : isDark
+                          ? 'bg-[#06B6D4]/25 text-[#67E8F9]'
+                          : 'bg-[#2563EB]/12 text-[#2563EB]'
+                      }`}
+                    >
                       {tab.badge}
                     </span>
                   )}
@@ -121,63 +126,30 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Right Controls */}
           <div className="flex items-center space-x-2">
-            {/* Live Backend Status */}
-            <div
-              title={
-                isOnline
-                  ? `Backend online (${health?.ragKbCount ?? 0} RAG rules${health?.geminiConfigured ? ', Gemini Vision active' : ', Local Signal+RAG mode'})`
-                  : 'Backend unreachable — start FastAPI on port 8000'
-              }
-              className={`hidden md:flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium ${
-                isOnline
-                  ? isDark
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                  : isDark
-                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                  : 'bg-rose-50 border-rose-200 text-rose-700'
-              }`}
-            >
-              <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-              <span>
-                {isOnline
-                  ? health?.dlStatus?.dlEnabled
-                    ? 'PyTorch DL + RAG'
-                    : 'Signal + RAG'
-                  : 'API Offline'}
-              </span>
-            </div>
-
-            <button
-              id="btn-open-api-docs"
-              onClick={onOpenFastApiModal}
-              title="View REST API Endpoints"
-              className={`p-2 rounded-lg border transition-colors cursor-pointer ${
-                isDark
-                  ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300'
-                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-              }`}
-            >
-              <Terminal className="w-4 h-4" />
-            </button>
-
             <button
               id="btn-theme-toggle"
               onClick={toggleTheme}
               title={`Switch to ${isDark ? 'Light' : 'Dark'} Theme`}
-              className={`p-2 rounded-lg border transition-colors cursor-pointer ${
+              className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl border transition-colors cursor-pointer ${
                 isDark
-                  ? 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-amber-400'
-                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                  ? 'bg-white/10 hover:bg-white/18 border-white/15 text-slate-100'
+                  : 'bg-[#EEF3FF] hover:bg-[#E0EAFF] border-[#D5E2FA] text-[#101A3C]'
               }`}
             >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {isDark ? <Sun className="w-4 h-4 text-[#F97316]" /> : <Moon className="w-4 h-4 text-[#2563EB]" />}
+              <span className="text-[11px] font-semibold hidden sm:inline">
+                {isDark ? 'Light' : 'Dark'}
+              </span>
             </button>
           </div>
         </div>
 
         {/* Mobile Nav */}
-        <div className={`lg:hidden flex items-center space-x-1 overflow-x-auto py-2 border-t no-scrollbar ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+        <div
+          className={`lg:hidden flex items-center space-x-1 overflow-x-auto py-2 border-t no-scrollbar ${
+            isDark ? 'border-white/10' : 'border-[#D5E2FA]'
+          }`}
+        >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -185,14 +157,12 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap border ${
                   isActive
-                    ? isDark
-                      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                      : 'bg-slate-900 text-white'
+                    ? activePillMap[tab.id]
                     : isDark
-                    ? 'text-slate-400'
-                    : 'text-slate-600'
+                    ? 'text-slate-200/85 border-transparent hover:bg-white/10'
+                    : 'text-[#334155] border-transparent hover:bg-[#EEF3FF]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />

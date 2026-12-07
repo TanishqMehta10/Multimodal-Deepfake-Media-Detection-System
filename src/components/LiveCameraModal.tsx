@@ -162,14 +162,14 @@ export const LiveCameraModal: React.FC<LiveCameraModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-      <div className="relative w-full max-w-xl bg-slate-900 border border-slate-700 rounded-2xl p-6 shadow-2xl">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#060B1D]/85 backdrop-blur-md">
+      <div className="relative w-full max-w-xl bg-[#101A3C] border border-[#2563EB]/40 rounded-2xl p-6 shadow-2xl">
+        <div className="flex items-center justify-between pb-4 border-b border-[#24356B] mb-4">
           <div className="flex items-center space-x-2">
             {mode === 'photo' ? (
-              <Camera className="w-5 h-5 text-sky-400" />
+              <Camera className="w-5 h-5 text-[#2563EB]" />
             ) : (
-              <Video className="w-5 h-5 text-indigo-400" />
+              <Video className="w-5 h-5 text-[#7C3AED]" />
             )}
             <h3 className="text-base font-bold text-white">
               {mode === 'photo' ? 'Live Camera Photo Check' : 'Live Camera Video Check'}
@@ -180,19 +180,19 @@ export const LiveCameraModal: React.FC<LiveCameraModalProps> = ({
               stopCamera();
               onClose();
             }}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white cursor-pointer"
+            className="p-1.5 rounded-lg bg-[#0B122B] hover:bg-[#192754] text-slate-300 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Mode Toggle */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 mb-4 text-xs">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#091029] border border-[#24356B] mb-4 text-xs">
           <button
             disabled={isRecording}
             onClick={() => setMode('photo')}
             className={`py-2 rounded-lg font-semibold flex items-center justify-center space-x-1.5 cursor-pointer disabled:opacity-50 ${
-              mode === 'photo' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200'
+              mode === 'photo' ? 'bg-[#2563EB] text-white' : 'text-slate-300 hover:text-white'
             }`}
           >
             <Camera className="w-3.5 h-3.5" />
@@ -202,7 +202,7 @@ export const LiveCameraModal: React.FC<LiveCameraModalProps> = ({
             disabled={isRecording}
             onClick={() => setMode('video')}
             className={`py-2 rounded-lg font-semibold flex items-center justify-center space-x-1.5 cursor-pointer disabled:opacity-50 ${
-              mode === 'video' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+              mode === 'video' ? 'bg-[#7C3AED] text-white' : 'text-slate-300 hover:text-white'
             }`}
           >
             <Video className="w-3.5 h-3.5" />
@@ -210,7 +210,7 @@ export const LiveCameraModal: React.FC<LiveCameraModalProps> = ({
           </button>
         </div>
 
-        <div className="relative rounded-xl overflow-hidden bg-slate-950 aspect-video border border-slate-800 flex items-center justify-center mb-4">
+        <div className="relative rounded-xl overflow-hidden bg-[#080E23] aspect-video border border-[#24356B] flex items-center justify-center mb-4">
           {error ? (
             <div className="p-6 text-center text-rose-400 text-xs">
               <p>{error}</p>
@@ -257,7 +257,7 @@ export const LiveCameraModal: React.FC<LiveCameraModalProps> = ({
               id="btn-capture-camera"
               disabled={!!error || !isReady}
               onClick={capturePhoto}
-              className="px-5 py-2.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white flex items-center space-x-2 cursor-pointer"
+              className="px-5 py-2.5 rounded-xl text-xs font-bold bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-white flex items-center space-x-2 cursor-pointer"
             >
               <Zap className="w-4 h-4" />
               <span>{isReady ? 'Capture & Inspect Photo' : 'Starting Camera...'}</span>
@@ -267,7 +267,7 @@ export const LiveCameraModal: React.FC<LiveCameraModalProps> = ({
               id="btn-start-video-camera"
               disabled={!!error || !isReady}
               onClick={startVideoRecording}
-              className="px-5 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white flex items-center space-x-2 cursor-pointer"
+              className="px-5 py-2.5 rounded-xl text-xs font-bold bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white flex items-center space-x-2 cursor-pointer"
             >
               <Video className="w-4 h-4" />
               <span>{isReady ? 'Start Video Recording' : 'Starting Camera...'}</span>
